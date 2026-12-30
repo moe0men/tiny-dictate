@@ -11,6 +11,7 @@ mod settings;
 mod state;
 mod text;
 mod tray;
+mod update;
 mod windows;
 
 use std::path::PathBuf;
@@ -25,6 +26,7 @@ use crate::settings::Settings;
 use crate::state::{
     AppShared, AppStatus, Phase, emit_settings, lock, set_hotkey_error, set_status,
 };
+use crate::update::UpdateState;
 
 /// Builds and runs the desktop application.
 ///
@@ -39,7 +41,12 @@ pub fn run() -> tauri::Result<()> {
             get_status,
             list_microphones,
             hide_tray_menu,
-            quit_app
+            quit_app,
+            get_update_state,
+            check_for_updates,
+            install_update,
+            set_github_token,
+            clear_github_token
         ])
         .setup(|app| {
             if let Err(error) = setup_app(app) {
@@ -66,6 +73,7 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
     let handle = app.handle().clone();
     let config_dir = config_dir(&handle)?;
     let settings = Settings::load(&config_dir);
+    let initial_update = update::initial_state(&config_dir);
     let shared = Arc::new(AppShared {
         app: handle.clone(),
         config_dir,
@@ -75,6 +83,8 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
         settings_edit: Mutex::new(()),
         hotkey: Mutex::new(None),
         worker_tx: Mutex::new(None),
+        update: Mutex::new(initial_update),
+        pending_update: Mutex::new(None),
     });
     app.manage(shared.clone());
 
@@ -245,4 +255,40 @@ fn hide_tray_menu(app: AppHandle) {
 #[tauri::command]
 fn quit_app(app: AppHandle) {
     app.exit(0);
+}
+
+#[tauri::command]
+fn get_update_state(shared: State<'_, Arc<AppShared>>) -> UpdateState {
+    lock(&shared.update).clone()
+}
+
+#[tauri::command]
+fn check_for_updates(shared: State<'_, Arc<AppShared>>) {
+    update::request_check(shared.inner());
+}
+
+#[tauri::command]
+fn install_update(shared: State<'_, Arc<AppShared>>) -> Result<(), String> {
+    update::request_install(shared.inner())
+}
+
+#[tauri::command]
+fn set_github_token(shared: State<'_, Arc<AppShared>>, token: String) -> Result<(), String> {
+    update::save_token(&shared.config_dir, &token)?;
+    update::token_changed(shared.inner());
+    Ok(())
+}
+
+#[tauri::command]
+fn clear_github_token(shared: State<'_, Arc<AppShared>>) -> Result<(), String> {
+    update::clear_token(&shared.config_dir)?;
+    update::token_changed(shared.inner());
+    Ok(())
+}
+
+/// Handles the helper mode used by portable self-updates before Tauri starts.
+#[must_use]
+pub fn run_update_helper() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    update::helper_main(&args)
 }

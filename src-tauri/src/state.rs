@@ -10,6 +10,7 @@ use tauri::{AppHandle, Emitter};
 use crate::dictation::WorkerCmd;
 use crate::hotkey::Registration as HotkeyRegistration;
 use crate::settings::Settings;
+use crate::update::{PendingUpdate, UpdateState};
 
 pub const EVENT_STATE: &str = "dictation:state";
 pub const EVENT_TEXT: &str = "dictation:text";
@@ -68,6 +69,8 @@ pub struct AppShared {
     pub settings_edit: Mutex<()>,
     pub hotkey: Mutex<Option<HotkeyRegistration>>,
     pub worker_tx: Mutex<Option<Sender<WorkerCmd>>>,
+    pub update: Mutex<UpdateState>,
+    pub pending_update: Mutex<Option<PendingUpdate>>,
 }
 
 pub fn emit_status(shared: &AppShared, status: &AppStatus) {
@@ -85,6 +88,7 @@ pub fn set_status(shared: &AppShared, phase: Phase, message: Option<String>, liv
         status.clone()
     };
     emit_status(shared, &payload);
+    crate::tray::reflect_phase(&shared.app, payload.phase);
 }
 
 pub fn set_hotkey_error(shared: &AppShared, error: Option<String>) {

@@ -20,6 +20,17 @@ pub fn data_dir() -> Option<PathBuf> {
     data_dir_for_exe(&exe)
 }
 
+/// Returns whether the running executable sits next to the portable marker.
+/// Unlike [`data_dir`], this has no side effects and does not create folders.
+#[must_use]
+#[cfg(not(debug_assertions))]
+pub fn is_portable() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|root| root.join(MARKER_FILE).is_file()))
+        .unwrap_or(false)
+}
+
 #[cfg(any(test, not(debug_assertions)))]
 fn data_dir_for_exe(exe: &Path) -> Option<PathBuf> {
     let root = exe.parent()?;

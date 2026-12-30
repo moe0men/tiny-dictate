@@ -11,6 +11,8 @@ use crate::hotkey::{DEFAULT_HOTKEY, HotkeySpec};
 const SETTINGS_FILE: &str = "settings.json";
 const MIN_SILENCE_SECS: u64 = 5;
 const MAX_SILENCE_SECS: u64 = 10;
+const MAX_GLASS_TRANSPARENCY: u8 = 80;
+const DEFAULT_GLASS_TRANSPARENCY: u8 = 45;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,6 +41,10 @@ pub struct Settings {
     pub overlay: OverlayMode,
     pub corner: Corner,
     pub silence_timeout_secs: u64,
+    /// How much of the desktop shows through the text panel, in percent.
+    /// Zero is a dense tint; the maximum keeps the text readable on a
+    /// system without the Acrylic fallback.
+    pub glass_transparency: u8,
 }
 
 impl Default for Settings {
@@ -48,7 +54,8 @@ impl Default for Settings {
             microphone: None,
             overlay: OverlayMode::default(),
             corner: Corner::default(),
-            silence_timeout_secs: 7,
+            silence_timeout_secs: 5,
+            glass_transparency: DEFAULT_GLASS_TRANSPARENCY,
         }
     }
 }
@@ -69,6 +76,7 @@ impl Settings {
         self.silence_timeout_secs = self
             .silence_timeout_secs
             .clamp(MIN_SILENCE_SECS, MAX_SILENCE_SECS);
+        self.glass_transparency = self.glass_transparency.min(MAX_GLASS_TRANSPARENCY);
         self
     }
 
@@ -123,6 +131,7 @@ mod tests {
             overlay: OverlayMode::Captions,
             corner: Corner::BottomLeft,
             silence_timeout_secs: 42,
+            glass_transparency: 200,
         }
         .normalized();
 
@@ -131,6 +140,7 @@ mod tests {
         assert_eq!(settings.overlay, OverlayMode::Captions);
         assert_eq!(settings.corner, Corner::BottomLeft);
         assert_eq!(settings.silence_timeout_secs, 10);
+        assert_eq!(settings.glass_transparency, MAX_GLASS_TRANSPARENCY);
     }
 
     #[test]
@@ -150,7 +160,8 @@ mod tests {
         assert_eq!(settings.microphone, None);
         assert_eq!(settings.overlay, OverlayMode::Both);
         assert_eq!(settings.corner, Corner::TopRight);
-        assert_eq!(settings.silence_timeout_secs, 7);
+        assert_eq!(settings.silence_timeout_secs, 5);
+        assert_eq!(settings.glass_transparency, DEFAULT_GLASS_TRANSPARENCY);
     }
 
     #[test]
@@ -174,6 +185,7 @@ mod tests {
             overlay: OverlayMode::Indicator,
             corner: Corner::BottomRight,
             silence_timeout_secs: 9,
+            glass_transparency: 60,
         };
 
         settings.save(&dir)?;

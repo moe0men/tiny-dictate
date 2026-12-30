@@ -19,6 +19,7 @@ interface Settings {
   overlay: OverlayMode;
   corner: string;
   silence_timeout_secs: number;
+  glass_transparency: number;
 }
 
 interface AppStatus {
@@ -72,6 +73,15 @@ function applyStatus(status: AppStatus): void {
 
 function applySettings(settings: Settings): void {
   root.dataset.mode = settings.overlay;
+  const transparency = Math.min(80, Math.max(0, settings.glass_transparency)) / 100;
+  root.style.setProperty(
+    "--glass-alpha-top",
+    (0.8 * (1 - transparency)).toFixed(3),
+  );
+  root.style.setProperty(
+    "--glass-alpha-bottom",
+    Math.min(1, 1.05 * (1 - transparency)).toFixed(3),
+  );
 }
 
 async function bootstrap(): Promise<void> {

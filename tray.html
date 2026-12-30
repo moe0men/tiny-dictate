@@ -41,6 +41,9 @@
       <symbol id="i-check" viewBox="0 0 24 24">
         <path d="m5 12 4 4L19 6" />
       </symbol>
+      <symbol id="i-update" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4" />
+      </symbol>
     </svg>
 
     <div class="menu-shell">
@@ -197,6 +200,26 @@
                 </svg>
               </button>
             </div>
+
+            <div class="slider-field">
+              <div class="slider-head">
+                <label class="field-caption" for="glass-slider">Прозрачность стекла</label>
+                <output id="glass-value" class="slider-value" for="glass-slider">45%</output>
+              </div>
+              <input
+                id="glass-slider"
+                class="slider"
+                type="range"
+                min="0"
+                max="80"
+                step="5"
+                value="45"
+                aria-describedby="glass-note"
+              />
+              <p class="menu-note" id="glass-note">
+                0% — плотнее, 80% — прозрачнее. Действует для режимов «Текст» и «Индикатор + текст».
+              </p>
+            </div>
           </div>
 
           <div class="view" id="view-corner" hidden>
@@ -318,9 +341,56 @@
               </button>
             </div>
           </div>
+
+          <div class="view" id="view-token" hidden>
+            <div class="token-view">
+              <p class="menu-note token-note">
+                Репозиторий TinyDictate приватный, поэтому GitHub не отдаёт релизы без
+                авторизации. Создайте fine-grained токен для репозитория
+                <strong>moe0men/tiny-dictate</strong> с правом
+                <strong>Contents: Read-only</strong> и вставьте его сюда.
+              </p>
+              <label class="field-caption" for="github-token-input">Токен GitHub</label>
+              <input
+                id="github-token-input"
+                class="text-input"
+                type="password"
+                placeholder="github_pat_…"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+              />
+              <p id="token-hint" class="menu-hint" role="status" aria-live="polite"></p>
+              <div class="token-actions">
+                <button id="token-save" class="action-button action-primary" type="button">
+                  Сохранить
+                </button>
+                <button id="token-clear" class="action-button" type="button">
+                  Удалить токен
+                </button>
+              </div>
+              <p class="menu-note">
+                Токен хранится только на этом компьютере, зашифрован средствами Windows
+                и отправляется только на GitHub.
+              </p>
+            </div>
+          </div>
         </main>
 
         <footer class="menu-footer" id="menu-footer">
+          <div class="update-panel">
+            <button id="update-button" class="menu-row update-row" type="button">
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-update"></use>
+              </svg>
+              <span class="row-label" id="update-label">Проверить обновление</span>
+              <span class="row-summary" id="update-summary"></span>
+            </button>
+            <div class="update-progress" id="update-progress" hidden>
+              <span id="update-progress-fill"></span>
+            </div>
+            <p class="update-note" id="update-note" hidden></p>
+          </div>
           <button
             id="exit-button"
             class="menu-row menu-row-danger"

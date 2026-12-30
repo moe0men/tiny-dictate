@@ -6,6 +6,7 @@ mod dictation;
 mod hotkey;
 mod inject;
 mod overlay;
+mod portable;
 mod settings;
 mod state;
 mod text;
@@ -114,6 +115,9 @@ fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
     #[cfg(not(debug_assertions))]
     {
+        if let Some(data_dir) = portable::data_dir() {
+            return Ok(data_dir);
+        }
         let mut candidates = Vec::new();
         if let Ok(dir) = app.path().app_config_dir() {
             candidates.push(dir);

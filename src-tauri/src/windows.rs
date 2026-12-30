@@ -76,6 +76,11 @@ fn webview_data_dir(app: &AppHandle) -> Option<PathBuf> {
 
     #[cfg(not(debug_assertions))]
     {
+        if let Some(data_dir) = crate::portable::data_dir() {
+            if let Some(webview_dir) = writable_dir(&data_dir.join("webview")) {
+                return Some(webview_dir);
+            }
+        }
         let mut candidates = Vec::new();
         if is_elevated() {
             // With UAC/Administrator Protection, the elevated process may not be

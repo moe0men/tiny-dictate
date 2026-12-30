@@ -26,3 +26,6 @@ dist-ssr
 # Bundled models are fetched at build time; the installer includes them.
 src-tauri/resources/models/*
 !src-tauri/resources/models/.gitkeep
+
+# Local deliverables and staging; release assets are built by GitHub Actions.
+artifacts/

@@ -44,6 +44,12 @@
       <symbol id="i-update" viewBox="0 0 24 24">
         <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4" />
       </symbol>
+      <symbol id="i-autostart" viewBox="0 0 24 24">
+        <rect x="4" y="5" width="7" height="6" rx="1" />
+        <rect x="13" y="4" width="7" height="7" rx="1" />
+        <rect x="4" y="13" width="7" height="6" rx="1" />
+        <rect x="13" y="13" width="7" height="7" rx="1" />
+      </symbol>
     </svg>
 
     <div class="menu-shell">
@@ -129,6 +135,17 @@
                 </svg>
                 <span class="row-label">Тишина до остановки</span>
                 <span class="row-summary" id="summary-silence"></span>
+                <svg class="chevron" aria-hidden="true">
+                  <use href="#i-chevron"></use>
+                </svg>
+              </button>
+
+              <button class="menu-row" type="button" data-open="autostart">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-autostart"></use>
+                </svg>
+                <span class="row-label">Автозапуск с Windows</span>
+                <span class="row-summary" id="summary-autostart"></span>
                 <svg class="chevron" aria-hidden="true">
                   <use href="#i-chevron"></use>
                 </svg>
@@ -342,38 +359,34 @@
             </div>
           </div>
 
-          <div class="view" id="view-token" hidden>
-            <div class="token-view">
-              <p class="menu-note token-note">
-                Репозиторий TinyDictate приватный, поэтому GitHub не отдаёт релизы без
-                авторизации. Создайте fine-grained токен для репозитория
-                <strong>moe0men/tiny-dictate</strong> с правом
-                <strong>Contents: Read-only</strong> и вставьте его сюда.
-              </p>
-              <label class="field-caption" for="github-token-input">Токен GitHub</label>
-              <input
-                id="github-token-input"
-                class="text-input"
-                type="password"
-                placeholder="github_pat_…"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-              />
-              <p id="token-hint" class="menu-hint" role="status" aria-live="polite"></p>
-              <div class="token-actions">
-                <button id="token-save" class="action-button action-primary" type="button">
-                  Сохранить
-                </button>
-                <button id="token-clear" class="action-button" type="button">
-                  Удалить токен
-                </button>
-              </div>
-              <p class="menu-note">
-                Токен хранится только на этом компьютере, зашифрован средствами Windows
-                и отправляется только на GitHub.
-              </p>
+          <div class="view" id="view-autostart" hidden>
+            <div class="menu-list" role="group" aria-label="Автозапуск с Windows">
+              <button
+                class="option"
+                type="button"
+                data-setting="autostart"
+                data-value="true"
+              >
+                <span class="option-label">Включён</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="autostart"
+                data-value="false"
+              >
+                <span class="option-label">Выключен</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
             </div>
+            <p class="menu-note autostart-note">
+              Приложение будет запускаться в трее при входе в Windows. Настройка действует для текущего пользователя.
+            </p>
           </div>
         </main>
 

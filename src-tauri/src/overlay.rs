@@ -1,9 +1,7 @@
 //! The transparent always-on-top overlay window and its placement.
 
 use std::ffi::c_void;
-use std::sync::Mutex;
 
-use tauri::window::{Effect, EffectsBuilder};
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -12,11 +10,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::settings::{Corner, OverlayMode, Settings};
-use crate::state::lock;
-
-/// Last applied native backdrop state; avoids resetting the effect on every
-/// unrelated settings change.
-static GLASS_ACTIVE: Mutex<Option<bool>> = Mutex::new(None);
 
 fn overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     app.get_webview_window("overlay")
@@ -70,31 +63,11 @@ fn apply_no_activate(window: &WebviewWindow) -> Result<(), String> {
 /// Returns a message when the overlay window, monitor work area, or window geometry is unavailable.
 pub fn configure(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let window = overlay_window(app)?;
-    if let Err(error) = set_glass(&window, settings.overlay != OverlayMode::Indicator) {
-        eprintln!("overlay: cannot update the glass effect: {error}");
-    }
     let (width, height) = dimensions(settings.overlay);
     window
         .set_size(LogicalSize::new(width, height))
         .map_err(|error| format!("не удалось изменить размер оверлея: {error}"))?;
     position(&window, settings.corner)
-}
-
-fn set_glass(window: &WebviewWindow, enabled: bool) -> Result<(), String> {
-    let mut applied = lock(&GLASS_ACTIVE);
-    if *applied == Some(enabled) {
-        return Ok(());
-    }
-    let effects = if enabled {
-        EffectsBuilder::new().effect(Effect::Acrylic).build()
-    } else {
-        EffectsBuilder::new().build()
-    };
-    window
-        .set_effects(effects)
-        .map_err(|error| error.to_string())?;
-    *applied = Some(enabled);
-    Ok(())
 }
 
 fn position(window: &WebviewWindow, corner: Corner) -> Result<(), String> {

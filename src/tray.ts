@@ -20,7 +20,7 @@ type View =
   | "overlay"
   | "corner"
   | "silence"
-  | "token";
+  | "autostart";
 type SubView = Exclude<View, "main">;
 
 type UpdatePhase =
@@ -30,7 +30,6 @@ type UpdatePhase =
   | "downloading"
   | "installing"
   | "uptodate"
-  | "needstoken"
   | "error";
 
 interface UpdateState {
@@ -39,8 +38,6 @@ interface UpdateState {
   latest_version: string | null;
   progress: number | null;
   message: string | null;
-  has_token: boolean;
-  portable: boolean;
 }
 
 interface Settings {
@@ -82,7 +79,7 @@ const VIEW_TITLES: Record<SubView, string> = {
   overlay: "Оверлей",
   corner: "Угол экрана",
   silence: "Тишина до остановки",
-  token: "Доступ к обновлениям",
+  autostart: "Автозапуск с Windows",
 };
 
 const VIEW_ORDER: View[] = [
@@ -92,7 +89,7 @@ const VIEW_ORDER: View[] = [
   "overlay",
   "corner",
   "silence",
-  "token",
+  "autostart",
 ];
 
 const MODIFIER_CODES = new Set([
@@ -134,6 +131,7 @@ const summaryMicrophone = byId<HTMLSpanElement>("summary-microphone");
 const summaryOverlay = byId<HTMLSpanElement>("summary-overlay");
 const summaryCorner = byId<HTMLSpanElement>("summary-corner");
 const summarySilence = byId<HTMLSpanElement>("summary-silence");
+const summaryAutostart = byId<HTMLSpanElement>("summary-autostart");
 const glassSlider = byId<HTMLInputElement>("glass-slider");
 const glassValue = byId<HTMLOutputElement>("glass-value");
 const updateButton = byId<HTMLButtonElement>("update-button");
@@ -142,10 +140,6 @@ const updateSummary = byId<HTMLSpanElement>("update-summary");
 const updateProgress = byId<HTMLDivElement>("update-progress");
 const updateProgressFill = byId<HTMLSpanElement>("update-progress-fill");
 const updateNote = byId<HTMLParagraphElement>("update-note");
-const tokenInput = byId<HTMLInputElement>("github-token-input");
-const tokenHint = byId<HTMLParagraphElement>("token-hint");
-const tokenSave = byId<HTMLButtonElement>("token-save");
-const tokenClear = byId<HTMLButtonElement>("token-clear");
 
 const viewRoots: Record<View, HTMLElement> = {
   main: byId<HTMLElement>("view-main"),
@@ -154,7 +148,7 @@ const viewRoots: Record<View, HTMLElement> = {
   overlay: byId<HTMLElement>("view-overlay"),
   corner: byId<HTMLElement>("view-corner"),
   silence: byId<HTMLElement>("view-silence"),
-  token: byId<HTMLElement>("view-token"),
+  autostart: byId<HTMLElement>("view-autostart"),
 };
 
 let settings: Settings | null = null;
@@ -164,7 +158,7 @@ let availableMicrophones: string[] = [];
 let activeView: View = "main";
 let savingSettings = false;
 let updateState: UpdateState | null = null;
-let tokenBusy = false;
+let autostartEnabled = false;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -195,15 +189,6 @@ function refreshBanner(): void {
 function setLocalError(message: string | null): void {
   localError = message;
   refreshBanner();
-}
-
-function setTokenHint(message: string | null, tone: "error" | null = null): void {
-  tokenHint.textContent = message ?? "";
-  if (tone === "error") {
-    tokenHint.dataset.tone = "error";
-  } else {
-    delete tokenHint.dataset.tone;
-  }
 }
 
 function renderUpdate(state: UpdateState | null): void {
@@ -259,22 +244,16 @@ function renderUpdate(state: UpdateState | null): void {
       updateLabel.textContent = "Проверить обновление";
       updateSummary.textContent = "актуально";
       break;
-    case "needstoken":
-      updateLabel.textContent = "Настроить доступ";
-      updateSummary.textContent = "нужен токен";
-      updateButton.dataset.tone = "accent";
-      break;
     case "error":
       updateLabel.textContent = "Проверить обновление";
       updateSummary.textContent = "ошибка";
       updateButton.dataset.tone = "error";
       break;
   }
-  if ((state.phase === "error" || state.phase === "needstoken") && state.message) {
+  if (state.phase === "error" && state.message) {
     updateNote.textContent = state.message;
     updateNote.hidden = false;
   }
-  tokenClear.disabled = tokenBusy || !state.has_token;
 }
 
 function renderStatus(status: AppStatus): void {
@@ -383,6 +362,9 @@ function updateSelectedOptions(): void {
       case "silence":
         selected = String(settings.silence_timeout_secs) === value;
         break;
+      case "autostart":
+        selected = autostartEnabled === (value === "true");
+        break;
       default:
         break;
     }
@@ -424,6 +406,11 @@ function applySettings(next: Settings): void {
   updateSelectedOptions();
 }
 
+function renderAutostart(): void {
+  summaryAutostart.textContent = autostartEnabled ? "Включён" : "Выключен";
+  updateSelectedOptions();
+}
+
 function setSaving(value: boolean): void {
   savingSettings = value;
   backButton.disabled = value;
@@ -441,11 +428,6 @@ function focusCurrentView(): void {
     backButton.focus({ preventScroll: true });
     return;
   }
-  if (activeView === "token") {
-    tokenInput.focus({ preventScroll: true });
-    return;
-  }
-
   const options = Array.from(
     viewRoots[activeView].querySelectorAll<HTMLButtonElement>(".option"),
   );
@@ -477,10 +459,6 @@ function navigate(view: View, focus = false): void {
     renderHotkeyDisplay(settings?.hotkey ?? "");
   } else {
     setHotkeyHint(null);
-  }
-  if (view === "token") {
-    setTokenHint(null);
-    tokenClear.disabled = tokenBusy || !(updateState?.has_token ?? false);
   }
   menuContent.scrollTop = 0;
   setLocalError(null);
@@ -534,6 +512,28 @@ function patchFromOption(option: HTMLButtonElement): Partial<Settings> | null {
 
 async function chooseOption(option: HTMLButtonElement): Promise<void> {
   if (!settings || savingSettings) {
+    return;
+  }
+  if (option.dataset.setting === "autostart") {
+    const enabled = option.dataset.value === "true";
+    if (enabled === autostartEnabled) {
+      navigate("main");
+      return;
+    }
+    setLocalError(null);
+    setSaving(true);
+    try {
+      await invoke("set_autostart", { enabled });
+      autostartEnabled = enabled;
+    } catch (error) {
+      setLocalError(errorText(error));
+    } finally {
+      setSaving(false);
+    }
+    renderAutostart();
+    if (autostartEnabled === enabled) {
+      navigate("main");
+    }
     return;
   }
   const patch = patchFromOption(option);
@@ -655,6 +655,13 @@ async function refreshAll(): Promise<void> {
   rebuildMicrophoneOptions();
 
   try {
+    autostartEnabled = await invoke<boolean>("get_autostart");
+  } catch (error) {
+    setLocalError(`Не удалось прочитать настройку автозапуска: ${errorText(error)}`);
+  }
+  renderAutostart();
+
+  try {
     const state = await invoke<UpdateState>("get_update_state");
     renderUpdate(state);
   } catch (error) {
@@ -689,9 +696,6 @@ updateButton.addEventListener("click", () => {
       void invoke("install_update").catch((error) => {
         setLocalError(errorText(error));
       });
-      break;
-    case "needstoken":
-      navigate("token", true);
       break;
     case "idle":
     case "uptodate":
@@ -728,78 +732,6 @@ async function saveGlassTransparency(): Promise<void> {
     setLocalError(error);
   }
 }
-
-async function saveGithubToken(): Promise<void> {
-  if (tokenBusy) {
-    return;
-  }
-  const token = tokenInput.value.trim();
-  if (!token) {
-    setTokenHint("Введите токен GitHub.", "error");
-    tokenInput.focus();
-    return;
-  }
-  setTokenHint("Сохраняю токен…");
-  tokenBusy = true;
-  tokenSave.disabled = true;
-  tokenClear.disabled = true;
-  let saved = false;
-  try {
-    await invoke("set_github_token", { token });
-    tokenInput.value = "";
-    saved = true;
-  } catch (error) {
-    setTokenHint(errorText(error), "error");
-  } finally {
-    tokenBusy = false;
-    tokenSave.disabled = false;
-    tokenClear.disabled = !(updateState?.has_token ?? false);
-  }
-  if (!saved) {
-    return;
-  }
-  navigate("main", true);
-  try {
-    await invoke("check_for_updates");
-  } catch (error) {
-    setLocalError(errorText(error));
-  }
-}
-
-async function clearGithubToken(): Promise<void> {
-  if (tokenBusy) {
-    return;
-  }
-  tokenBusy = true;
-  tokenSave.disabled = true;
-  tokenClear.disabled = true;
-  try {
-    await invoke("clear_github_token");
-    tokenInput.value = "";
-    setTokenHint("Токен удалён.");
-  } catch (error) {
-    setTokenHint(errorText(error), "error");
-  } finally {
-    tokenBusy = false;
-    tokenSave.disabled = false;
-    tokenClear.disabled = !(updateState?.has_token ?? false);
-  }
-}
-
-tokenSave.addEventListener("click", () => {
-  void saveGithubToken();
-});
-
-tokenClear.addEventListener("click", () => {
-  void clearGithubToken();
-});
-
-tokenInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    void saveGithubToken();
-  }
-});
 
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-open]")) {
   button.addEventListener("click", () => {

@@ -1,6 +1,7 @@
 //! TinyDictate: local Windows dictation powered by tinyasr.
 
 mod audio;
+mod autostart;
 mod controller;
 mod dictation;
 mod hotkey;
@@ -42,11 +43,11 @@ pub fn run() -> tauri::Result<()> {
             list_microphones,
             hide_tray_menu,
             quit_app,
+            get_autostart,
+            set_autostart,
             get_update_state,
             check_for_updates,
-            install_update,
-            set_github_token,
-            clear_github_token
+            install_update
         ])
         .setup(|app| {
             if let Err(error) = setup_app(app) {
@@ -73,7 +74,7 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
     let handle = app.handle().clone();
     let config_dir = config_dir(&handle)?;
     let settings = Settings::load(&config_dir);
-    let initial_update = update::initial_state(&config_dir);
+    let initial_update = update::initial_state();
     let shared = Arc::new(AppShared {
         app: handle.clone(),
         config_dir,
@@ -258,32 +259,28 @@ fn quit_app(app: AppHandle) {
 }
 
 #[tauri::command]
+fn get_autostart() -> bool {
+    autostart::is_enabled()
+}
+
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<(), String> {
+    autostart::set_enabled(enabled)
+}
+
+#[tauri::command]
 fn get_update_state(shared: State<'_, Arc<AppShared>>) -> UpdateState {
     lock(&shared.update).clone()
 }
 
 #[tauri::command]
 fn check_for_updates(shared: State<'_, Arc<AppShared>>) {
-    update::request_check(shared.inner());
+    update::request_check(shared.inner(), true);
 }
 
 #[tauri::command]
 fn install_update(shared: State<'_, Arc<AppShared>>) -> Result<(), String> {
     update::request_install(shared.inner())
-}
-
-#[tauri::command]
-fn set_github_token(shared: State<'_, Arc<AppShared>>, token: String) -> Result<(), String> {
-    update::save_token(&shared.config_dir, &token)?;
-    update::token_changed(shared.inner());
-    Ok(())
-}
-
-#[tauri::command]
-fn clear_github_token(shared: State<'_, Arc<AppShared>>) -> Result<(), String> {
-    update::clear_token(&shared.config_dir)?;
-    update::token_changed(shared.inner());
-    Ok(())
 }
 
 /// Handles the helper mode used by portable self-updates before Tauri starts.

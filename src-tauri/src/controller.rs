@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::dictation::WorkerCmd;
 use crate::overlay;
 use crate::state::{AppShared, Phase, TextUpdate, emit_text, lock, set_status};
+use crate::tray;
 
 /// Starts recording from idle, stops an active recording, and ignores presses while busy.
 pub fn toggle(shared: &Arc<AppShared>) {
@@ -32,6 +33,7 @@ fn start(shared: &Arc<AppShared>) -> Result<(), String> {
         }
     })?;
 
+    tray::hide_menu(&shared.app);
     overlay::show_overlay(&shared.app, &settings)?;
     emit_text(shared, TextUpdate::default());
     set_status(shared, Phase::Recording, None, false);

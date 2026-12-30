@@ -18,9 +18,14 @@ use crate::text::Transcript;
 
 const MAX_THREADS: usize = 4;
 const WORKER_POLL: Duration = Duration::from_millis(12);
-const LID_FIRST_TRY: Duration = Duration::from_millis(1500);
-const LID_RETRY: Duration = Duration::from_millis(500);
-const LID_MIN_CONFIDENCE: f32 = 0.5;
+const LID_FIRST_SAMPLES: usize = 16_000;
+const LID_RETRY_SAMPLES: usize = 8_000;
+const LID_ENGLISH_CONFIDENCE: f32 = 0.35;
+const LID_RUSSIAN_CONFIDENCE: f32 = 0.5;
+const LID_MAX_SAMPLES: usize = 20 * 16_000;
+const INITIAL_LANGUAGE: &str = "ru";
+const ENGLISH_LANGUAGE: &str = "en";
+const SUPPORTED_LANGUAGES: [&str; 2] = ["ru", "en"];
 
 #[derive(Debug)]
 pub enum WorkerCmd {
@@ -38,7 +43,7 @@ pub struct ModelPaths {
     pub lid: PathBuf,
 }
 
-/// Detects the spoken language once per recording, restricted to languages of the ASR model.
+/// Detects the spoken language once per recording, restricted to Russian and English.
 struct LanguageDetector<'a> {
     model: LanguageModel,
     candidates: Vec<&'a str>,
@@ -47,20 +52,7 @@ struct LanguageDetector<'a> {
 impl<'a> LanguageDetector<'a> {
     fn new(model: LanguageModel, models: &'a Models) -> Result<Self, String> {
         let available = models.langs();
-        let mut candidates: Vec<&'a str> = Vec::new();
-        for preferred in ["ru", "en", "uk"] {
-            if let Some(language) = available.iter().copied().find(|item| *item == preferred) {
-                candidates.push(language);
-            }
-        }
-        for language in available {
-            if !candidates.contains(&language) {
-                candidates.push(language);
-            }
-        }
-        if candidates.is_empty() {
-            return Err("в модели распознавания нет доступных языков".to_owned());
-        }
+        let candidates = choose_candidates(&available)?;
         Ok(Self { model, candidates })
     }
 
@@ -72,10 +64,25 @@ impl<'a> LanguageDetector<'a> {
             .find(|candidate| *candidate == detected.as_str())
             .map(|language| (language, confidence))
     }
+}
 
-    fn fallback(&self) -> &'a str {
-        self.candidates.first().copied().unwrap_or("en")
+fn choose_candidates<'a>(available: &[&'a str]) -> Result<Vec<&'a str>, String> {
+    let mut candidates = Vec::with_capacity(SUPPORTED_LANGUAGES.len());
+    let mut missing = Vec::new();
+    for language in SUPPORTED_LANGUAGES {
+        if let Some(found) = available.iter().copied().find(|item| *item == language) {
+            candidates.push(found);
+        } else {
+            missing.push(language);
+        }
     }
+    if !missing.is_empty() {
+        return Err(format!(
+            "в модели распознавания нет нужных языков: {}",
+            missing.join(", ")
+        ));
+    }
+    Ok(candidates)
 }
 
 /// Loads the models once and keeps the worker alive for the whole process lifetime.
@@ -177,6 +184,106 @@ fn open_session<'a>(
     Ok((session, events))
 }
 
+/// One running ASR session plus everything needed to revise its output.
+struct LiveSession<'a> {
+    session: Session<'a>,
+    transcript: Transcript,
+    last_full: String,
+    last_activity: Instant,
+    typist: Option<Typist>,
+    live_typing: bool,
+}
+
+impl<'a> LiveSession<'a> {
+    fn new(session: Session<'a>, typist: Option<Typist>) -> Self {
+        let live_typing = typist.is_some();
+        Self {
+            session,
+            transcript: Transcript::default(),
+            last_full: String::new(),
+            last_activity: Instant::now(),
+            typist,
+            live_typing,
+        }
+    }
+
+    fn apply_events(&mut self, shared: &AppShared, events: Vec<Event>) {
+        if events.is_empty() {
+            return;
+        }
+        for event in events {
+            self.transcript.apply(event);
+        }
+
+        let rendered = self.transcript.render();
+        let full = rendered.full();
+        if full == self.last_full {
+            return;
+        }
+        self.last_full = full.clone();
+        self.last_activity = Instant::now();
+
+        emit_text(
+            shared,
+            TextUpdate {
+                committed: rendered.committed,
+                partial: rendered.partial,
+            },
+        );
+
+        let lost = match self.typist.as_mut() {
+            Some(current) => current.sync(&full) == SyncOutcome::Lost,
+            None => false,
+        };
+        if lost {
+            self.typist = None;
+            self.mark_typing_lost(shared);
+        }
+    }
+
+    fn mark_typing_lost(&mut self, shared: &AppShared) {
+        if self.live_typing {
+            self.live_typing = false;
+            if lock(&shared.status).phase == Phase::Recording {
+                set_status(shared, Phase::Recording, None, false);
+            }
+        }
+    }
+
+    /// Drops text that was produced under the provisional language, both in the
+    /// overlay and in the focused input field. The final text is typed again by
+    /// the next language's session events.
+    fn reset_output(&mut self, shared: &AppShared) {
+        self.transcript = Transcript::default();
+        self.last_full.clear();
+        emit_text(shared, TextUpdate::default());
+
+        let lost = match self.typist.as_mut() {
+            Some(current) => current.sync("") == SyncOutcome::Lost,
+            None => false,
+        };
+        if lost {
+            self.typist = None;
+            self.mark_typing_lost(shared);
+        }
+    }
+
+    fn switch_language(
+        &mut self,
+        shared: &AppShared,
+        models: &'a Models,
+        language: &str,
+        prefix: &[f32],
+    ) -> Result<(), String> {
+        let (new_session, events) = open_session(models, language, prefix)?;
+        self.reset_output(shared);
+        self.session = new_session;
+        self.last_activity = Instant::now();
+        self.apply_events(shared, events);
+        Ok(())
+    }
+}
+
 fn record_session(
     shared: &AppShared,
     models: &Models,
@@ -202,18 +309,24 @@ fn record_session(
         }
     };
 
-    let mut typist = Typist::start();
-    let mut live_typing = typist.is_some();
-    set_status(shared, Phase::Recording, None, live_typing);
+    // Start streaming immediately with Russian, as the DSH plugin does with its
+    // configured language. English switches the session once tinylid is sure.
+    let (session, initial_events) = match open_session(models, INITIAL_LANGUAGE, &[]) {
+        Ok(created) => created,
+        Err(error) => {
+            drop(capture);
+            fail(shared, error);
+            return;
+        }
+    };
+    let mut live = LiveSession::new(session, Typist::start());
+    set_status(shared, Phase::Recording, None, live.live_typing);
+    live.apply_events(shared, initial_events);
 
-    let mut transcript = Transcript::default();
-    let mut last_full = String::new();
-    let mut last_activity = Instant::now();
     let timeout = Duration::from_secs(silence_timeout_secs.clamp(5, 10));
-    let detection_started = Instant::now();
-    let mut last_detection_try = Instant::now();
-    let mut buffered = Vec::<f32>::new();
-    let mut session: Option<Session<'_>> = None;
+    let mut next_lid_check = LID_FIRST_SAMPLES;
+    let mut lid_buffer = Vec::<f32>::new();
+    let mut lid_done = false;
 
     'recording: loop {
         let mut drained = 0_u32;
@@ -228,55 +341,36 @@ fn record_session(
                     if resampled.is_empty() {
                         continue;
                     }
-                    if let Some(session) = session.as_mut() {
-                        let events = session.push(&resampled);
-                        apply_events(
-                            shared,
-                            &mut transcript,
-                            &mut last_full,
-                            &mut last_activity,
-                            &mut typist,
-                            &mut live_typing,
-                            events,
-                        );
-                    } else {
-                        buffered.extend_from_slice(&resampled);
+                    if !lid_done {
+                        lid_buffer.extend_from_slice(&resampled);
                     }
+                    let events = live.session.push(&resampled);
+                    live.apply_events(shared, events);
                 }
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
         }
 
-        // Keep buffering while tinylid listens for the first clear speech; once the
-        // language is known, the whole prefix goes into a single ASR session.
-        if session.is_none()
-            && detection_started.elapsed() >= LID_FIRST_TRY
-            && last_detection_try.elapsed() >= LID_RETRY
-        {
-            last_detection_try = Instant::now();
-            if let Some((language, confidence)) = detector.detect(&buffered)
-                && confidence >= LID_MIN_CONFIDENCE
-            {
-                match open_session(models, language, &buffered) {
-                    Ok((new_session, events)) => {
-                        session = Some(new_session);
-                        buffered.clear();
-                        last_activity = Instant::now();
-                        apply_events(
-                            shared,
-                            &mut transcript,
-                            &mut last_full,
-                            &mut last_activity,
-                            &mut typist,
-                            &mut live_typing,
-                            events,
-                        );
-                    }
-                    Err(error) => {
+        if !lid_done && lid_buffer.len() >= next_lid_check {
+            next_lid_check = next_lid_check.saturating_add(LID_RETRY_SAMPLES);
+            if let Some((language, confidence)) = detector.detect(&lid_buffer) {
+                if language == ENGLISH_LANGUAGE && confidence >= LID_ENGLISH_CONFIDENCE {
+                    if let Err(error) =
+                        live.switch_language(shared, models, ENGLISH_LANGUAGE, &lid_buffer)
+                    {
                         fail(shared, error);
                         return;
                     }
+                    lid_done = true;
+                    lid_buffer.clear();
+                } else if language == INITIAL_LANGUAGE && confidence >= LID_RUSSIAN_CONFIDENCE {
+                    lid_done = true;
+                    lid_buffer.clear();
                 }
+            }
+            if !lid_done && lid_buffer.len() >= LID_MAX_SAMPLES {
+                lid_done = true;
+                lid_buffer.clear();
             }
         }
 
@@ -287,7 +381,7 @@ fn record_session(
             Err(RecvTimeoutError::Disconnected) => break 'recording,
         }
 
-        if last_activity.elapsed() >= timeout {
+        if live.last_activity.elapsed() >= timeout {
             break 'recording;
         }
     }
@@ -296,69 +390,37 @@ fn record_session(
     set_status(shared, Phase::Finishing, None, false);
 
     let tail = resampler.flush();
-    if let Some(session) = session.as_mut() {
-        if !tail.is_empty() {
-            let events = session.push(&tail);
-            apply_events(
-                shared,
-                &mut transcript,
-                &mut last_full,
-                &mut last_activity,
-                &mut typist,
-                &mut live_typing,
-                events,
-            );
+    if !tail.is_empty() {
+        if !lid_done {
+            lid_buffer.extend_from_slice(&tail);
         }
-    } else {
-        buffered.extend_from_slice(&tail);
+        let events = live.session.push(&tail);
+        live.apply_events(shared, events);
     }
 
-    // A recording stopped before tinylid had enough speech still gets one last
-    // attempt; otherwise use the most likely language of this model.
-    let mut session = match session {
-        Some(session) => session,
-        None => {
-            let detected = if buffered.is_empty() {
-                None
-            } else {
-                detector
-                    .detect(&buffered)
-                    .map(|(language, _confidence)| language)
-            };
-            let language = detected.unwrap_or_else(|| detector.fallback());
-            match open_session(models, language, &buffered) {
-                Ok((new_session, events)) => {
-                    apply_events(
-                        shared,
-                        &mut transcript,
-                        &mut last_full,
-                        &mut last_activity,
-                        &mut typist,
-                        &mut live_typing,
-                        events,
-                    );
-                    new_session
-                }
-                Err(error) => {
-                    fail(shared, error);
-                    return;
-                }
-            }
+    // A short English phrase may end before tinylid reaches its switch threshold.
+    // Check the complete buffered phrase once and retry in English before finishing.
+    if !lid_done {
+        let switch_to_english =
+            detector
+                .detect(&lid_buffer)
+                .is_some_and(|(language, confidence)| {
+                    language == ENGLISH_LANGUAGE && confidence >= LID_ENGLISH_CONFIDENCE
+                });
+        if switch_to_english
+            && let Err(error) = live.switch_language(shared, models, ENGLISH_LANGUAGE, &lid_buffer)
+        {
+            fail(shared, error);
+            return;
         }
-    };
-    let finish_events = session.finish();
-    apply_events(
-        shared,
-        &mut transcript,
-        &mut last_full,
-        &mut last_activity,
-        &mut typist,
-        &mut live_typing,
-        finish_events,
-    );
-    transcript.finish();
+        lid_buffer.clear();
+    }
 
-    let final_text = transcript.render().full();
+    let finish_events = live.session.finish();
+    live.apply_events(shared, finish_events);
+    live.transcript.finish();
+
+    let final_text = live.transcript.render().full();
     emit_text(
         shared,
         TextUpdate {
@@ -366,7 +428,7 @@ fn record_session(
             partial: String::new(),
         },
     );
-    if let Some(typist) = typist.as_mut() {
+    if let Some(typist) = live.typist.as_mut() {
         let _ = typist.sync(&final_text);
     }
 
@@ -393,48 +455,21 @@ fn fail(shared: &AppShared, message: String) {
     set_status(shared, Phase::Error, Some(message), false);
 }
 
-fn apply_events(
-    shared: &AppShared,
-    transcript: &mut Transcript,
-    last_full: &mut String,
-    last_activity: &mut Instant,
-    typist: &mut Option<Typist>,
-    live_typing: &mut bool,
-    events: Vec<Event>,
-) {
-    if events.is_empty() {
-        return;
-    }
-    for event in events {
-        transcript.apply(event);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn candidates_are_only_russian_and_english() {
+        let available = ["uk", "en", "ru", "de"];
+        let candidates = choose_candidates(&available).expect("both required languages exist");
+        assert_eq!(candidates, ["ru", "en"]);
+        assert!(!candidates.contains(&"uk"));
     }
 
-    let rendered = transcript.render();
-    let full = rendered.full();
-    if full == *last_full {
-        return;
-    }
-    *last_full = full.clone();
-    *last_activity = Instant::now();
-
-    emit_text(
-        shared,
-        TextUpdate {
-            committed: rendered.committed,
-            partial: rendered.partial,
-        },
-    );
-
-    let Some(current) = typist.as_mut() else {
-        return;
-    };
-    if current.sync(&full) == SyncOutcome::Lost {
-        *typist = None;
-        if *live_typing {
-            *live_typing = false;
-            if lock(&shared.status).phase == Phase::Recording {
-                set_status(shared, Phase::Recording, None, false);
-            }
-        }
+    #[test]
+    fn candidates_require_both_supported_languages() {
+        let available = ["ru", "uk"];
+        assert!(choose_candidates(&available).is_err());
     }
 }

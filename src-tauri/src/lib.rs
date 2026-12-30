@@ -36,8 +36,9 @@ pub fn run() -> tauri::Result<()> {
             get_settings,
             set_settings,
             get_status,
-            toggle_dictation,
-            list_microphones
+            list_microphones,
+            hide_tray_menu,
+            quit_app
         ])
         .setup(|app| {
             if let Err(error) = setup_app(app) {
@@ -46,11 +47,15 @@ pub fn run() -> tauri::Result<()> {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main"
-                && let WindowEvent::CloseRequested { api, .. } = event
-            {
-                api.prevent_close();
-                let _ = window.hide();
+            if window.label() == "tray" {
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    WindowEvent::Focused(false) => tray::on_focus_lost(window.app_handle()),
+                    _ => {}
+                }
             }
         })
         .run(tauri::generate_context!())
@@ -91,6 +96,7 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
     if let Err(error) = hotkey::apply(&shared, &spec) {
         set_hotkey_error(&shared, Some(error));
     }
+
     Ok(())
 }
 
@@ -195,7 +201,13 @@ fn set_settings(shared: State<'_, Arc<AppShared>>, settings: Settings) -> Result
     let needs_registration = new_spec != previous_spec || lock(&shared.hotkey).is_none();
 
     if needs_registration && let Err(error) = hotkey::apply(&shared, &new_spec) {
-        set_hotkey_error(&shared, Some(error.clone()));
+        // If the previous hotkey is still registered, the error belongs to the
+        // attempted change, not to the active combination.
+        if lock(&shared.hotkey).is_some() {
+            set_hotkey_error(&shared, None);
+        } else {
+            set_hotkey_error(&shared, Some(error.clone()));
+        }
         return Err(error);
     }
     if let Err(error) = normalized.save(&shared.config_dir) {
@@ -222,7 +234,11 @@ fn list_microphones() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-fn toggle_dictation(shared: State<'_, Arc<AppShared>>) {
-    let shared = shared.inner().clone();
-    controller::toggle(&shared);
+fn hide_tray_menu(app: AppHandle) {
+    tray::hide_menu(&app);
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
 }

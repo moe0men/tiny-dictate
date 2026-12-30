@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>TinyDictate</title>
+  </head>
+  <body>
+    <svg class="svg-sprite" aria-hidden="true">
+      <symbol id="i-keyboard" viewBox="0 0 24 24">
+        <rect x="3" y="6" width="18" height="12" rx="2.5" />
+        <path
+          d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 14h10"
+        />
+      </symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24">
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6" />
+      </symbol>
+      <symbol id="i-overlay" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="14" rx="3" />
+        <rect x="7" y="9" width="10" height="6" rx="1.5" />
+      </symbol>
+      <symbol id="i-corner" viewBox="0 0 24 24">
+        <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+      </symbol>
+      <symbol id="i-timer" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5V12l3 2" />
+      </symbol>
+      <symbol id="i-exit" viewBox="0 0 24 24">
+        <path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0" />
+      </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24">
+        <path d="M19 12H5M11 6l-6 6 6 6" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="m9 6 6 6-6 6" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12 4 4L19 6" />
+      </symbol>
+    </svg>
+
+    <div class="menu-shell">
+      <section class="menu" aria-label="TinyDictate">
+        <header class="menu-header">
+          <button
+            id="back-button"
+            class="icon-button"
+            type="button"
+            aria-label="Назад"
+            hidden
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="#i-back"></use>
+            </svg>
+          </button>
+          <img
+            id="header-icon"
+            class="header-icon"
+            src="/icon.png"
+            alt=""
+            width="28"
+            height="28"
+          />
+          <div class="header-copy">
+            <span id="header-title" class="header-title">TinyDictate</span>
+            <span id="header-subtitle" class="header-subtitle">Настройки</span>
+          </div>
+        </header>
+
+        <div id="error-banner" class="notice" role="alert" hidden></div>
+
+        <main class="menu-content" id="menu-content">
+          <div class="view" id="view-main">
+            <div class="menu-list">
+              <button class="menu-row" type="button" data-open="hotkey">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-keyboard"></use>
+                </svg>
+                <span class="row-label">Горячая клавиша</span>
+                <span class="row-summary" id="summary-hotkey"></span>
+                <svg class="chevron" aria-hidden="true">
+                  <use href="#i-chevron"></use>
+                </svg>
+              </button>
+
+              <button class="menu-row" type="button" data-open="microphone">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-mic"></use>
+                </svg>
+                <span class="row-label">Микрофон</span>
+                <span class="row-summary" id="summary-microphone"></span>
+                <svg class="chevron" aria-hidden="true">
+                  <use href="#i-chevron"></use>
+                </svg>
+              </button>
+
+              <button class="menu-row" type="button" data-open="overlay">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-overlay"></use>
+                </svg>
+                <span class="row-label">Оверлей</span>
+                <span class="row-summary" id="summary-overlay"></span>
+                <svg class="chevron" aria-hidden="true">
+                  <use href="#i-chevron"></use>
+                </svg>
+              </button>
+
+              <button class="menu-row" type="button" data-open="corner">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-corner"></use>
+                </svg>
+                <span class="row-label">Угол экрана</span>
+                <span class="row-summary" id="summary-corner"></span>
+                <svg class="chevron" aria-hidden="true">
+                  <use href="#i-chevron"></use>
+                </svg>
+              </button>
+
+              <button class="menu-row" type="button" data-open="silence">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-timer"></use>
+                </svg>
+                <span class="row-label">Тишина до остановки</span>
+                <span class="row-summary" id="summary-silence"></span>
+                <svg class="chevron" aria-hidden="true">
+                  <use href="#i-chevron"></use>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="view" id="view-hotkey" hidden>
+            <div class="hotkey-view">
+              <span class="field-caption">Текущее сочетание</span>
+              <div
+                id="hotkey-display"
+                class="keycaps"
+                role="group"
+                aria-label="Текущее сочетание"
+              ></div>
+              <p
+                id="hotkey-hint"
+                class="menu-hint"
+                role="status"
+                aria-live="polite"
+              ></p>
+              <p class="menu-note">Нужен Ctrl, Alt или Win. Буквы A–Z — в английской раскладке.</p>
+            </div>
+          </div>
+
+          <div class="view" id="view-microphone" hidden>
+            <div
+              class="menu-list"
+              id="microphone-options"
+              role="group"
+              aria-label="Микрофон"
+            ></div>
+          </div>
+
+          <div class="view" id="view-overlay" hidden>
+            <div class="menu-list" role="group" aria-label="Вид оверлея">
+              <button
+                class="option"
+                type="button"
+                data-setting="overlay"
+                data-value="indicator"
+              >
+                <span class="option-label">Индикатор</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="overlay"
+                data-value="captions"
+              >
+                <span class="option-label">Текст</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="overlay"
+                data-value="both"
+              >
+                <span class="option-label">Индикатор + текст</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="view" id="view-corner" hidden>
+            <div class="menu-list" role="group" aria-label="Угол экрана">
+              <button
+                class="option"
+                type="button"
+                data-setting="corner"
+                data-value="top-left"
+              >
+                <span class="option-label">Сверху слева</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="corner"
+                data-value="top-right"
+              >
+                <span class="option-label">Сверху справа</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="corner"
+                data-value="bottom-left"
+              >
+                <span class="option-label">Снизу слева</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="corner"
+                data-value="bottom-right"
+              >
+                <span class="option-label">Снизу справа</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="view" id="view-silence" hidden>
+            <div class="menu-list" role="group" aria-label="Тишина до остановки">
+              <button
+                class="option"
+                type="button"
+                data-setting="silence"
+                data-value="5"
+              >
+                <span class="option-label">5 секунд</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="silence"
+                data-value="6"
+              >
+                <span class="option-label">6 секунд</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="silence"
+                data-value="7"
+              >
+                <span class="option-label">7 секунд</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="silence"
+                data-value="8"
+              >
+                <span class="option-label">8 секунд</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="silence"
+                data-value="9"
+              >
+                <span class="option-label">9 секунд</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="silence"
+                data-value="10"
+              >
+                <span class="option-label">10 секунд</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </main>
+
+        <footer class="menu-footer" id="menu-footer">
+          <button
+            id="exit-button"
+            class="menu-row menu-row-danger"
+            type="button"
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="#i-exit"></use>
+            </svg>
+            <span class="row-label">Выход</span>
+          </button>
+        </footer>
+      </section>
+    </div>
+
+    <script type="module" src="/src/tray.ts"></script>
+  </body>
+</html>

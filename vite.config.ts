@@ -24,7 +24,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
-        main: resolve(import.meta.dirname, "index.html"),
+        tray: resolve(import.meta.dirname, "tray.html"),
         overlay: resolve(import.meta.dirname, "overlay.html"),
       },
     },

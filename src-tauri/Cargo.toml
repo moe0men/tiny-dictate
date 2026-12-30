@@ -1,6 +1,6 @@
 [package]
 name = "tiny-dictate"
-version = "0.2.0"
+version = "0.3.0"
 description = "Private Windows dictation app powered by tinyasr"
 authors = ["moe0men"]
 edition = "2024"

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use tauri::Manager;
 use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
 
-/// Creates the main window and the hidden overlay window.
+/// Creates the hidden tray settings popup and the hidden overlay window.
 ///
 /// # Errors
 ///
@@ -18,22 +18,25 @@ use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
 pub fn create(app: &tauri::App) -> Result<(), String> {
     let data_dir = webview_data_dir(app.handle());
 
-    let mut main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let mut tray = WebviewWindowBuilder::new(app, "tray", WebviewUrl::App("tray.html".into()))
         .title("TinyDictate")
-        .inner_size(720.0, 740.0)
-        .min_inner_size(420.0, 560.0)
-        .resizable(true)
-        .center();
+        .inner_size(380.0, 384.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .focused(false)
+        .visible(false)
+        .maximizable(false)
+        .minimizable(false)
+        .closable(false);
     if let Some(dir) = &data_dir {
-        main = main.data_directory(dir.clone());
+        tray = tray.data_directory(dir.clone());
     }
-    if let Some(icon) = app.default_window_icon().cloned() {
-        main = main
-            .icon(icon)
-            .map_err(|error| format!("не удалось установить иконку окна: {error}"))?;
-    }
-    main.build()
-        .map_err(|error| format!("не удалось создать главное окно: {error}"))?;
+    tray.build()
+        .map_err(|error| format!("не удалось создать панель настроек: {error}"))?;
 
     let mut overlay =
         WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("overlay.html".into()))

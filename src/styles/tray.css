@@ -1,0 +1,389 @@
+:root {
+  color-scheme: dark;
+
+  --menu-bg-top: #1f2024;
+  --menu-bg-bottom: #16171b;
+  --menu-text: #f2f3f5;
+  --menu-muted: #b5bac1;
+  --menu-faint: #8f96a0;
+  --menu-hover: rgb(255 255 255 / 7%);
+  --menu-active: rgb(255 255 255 / 11%);
+  --menu-border: rgb(255 255 255 / 8%);
+  --menu-accent: #9ecaff;
+  --menu-danger: #f38b8b;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  color: var(--menu-text);
+  font-family: var(--md-font);
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.svg-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.menu-shell {
+  width: 100%;
+  height: 100%;
+  padding: 14px;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid var(--menu-border);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--menu-bg-top), var(--menu-bg-bottom));
+  box-shadow:
+    0 14px 34px rgb(0 0 0 / 48%),
+    0 2px 8px rgb(0 0 0 / 45%);
+}
+
+.menu-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 4px;
+}
+
+.header-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.header-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.header-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-subtitle {
+  color: var(--menu-faint);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--menu-muted);
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  background: var(--menu-hover);
+  color: var(--menu-text);
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--menu-accent);
+  outline-offset: -2px;
+}
+
+.icon-button:disabled {
+  cursor: default;
+  opacity: 0.38;
+}
+
+.menu-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  padding: 2px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-color: #454952 transparent;
+  scrollbar-width: thin;
+}
+
+.menu-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.menu-content::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: #454952;
+}
+
+.menu-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.view {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-row,
+.option {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--menu-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 100ms ease;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.menu-row:hover,
+.option:hover {
+  background: var(--menu-hover);
+}
+
+.menu-row:active,
+.option:active {
+  background: var(--menu-active);
+}
+
+.menu-row:focus-visible,
+.option:focus-visible {
+  outline: 2px solid var(--menu-accent);
+  outline-offset: -2px;
+  background: var(--menu-hover);
+}
+
+.icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--menu-muted);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--menu-faint);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--menu-accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+  visibility: hidden;
+}
+
+.option[aria-pressed="true"] .check {
+  visibility: visible;
+}
+
+.option[aria-pressed="true"] {
+  background: var(--menu-hover);
+}
+
+.row-label,
+.option-label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.option-label {
+  flex: 1;
+}
+
+.row-summary {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--menu-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-row-danger {
+  color: var(--menu-danger);
+}
+
+.menu-row-danger .icon {
+  stroke: var(--menu-danger);
+}
+
+.menu-row-danger:hover {
+  background: rgb(237 66 69 / 14%);
+}
+
+.menu-footer {
+  flex: none;
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid var(--menu-border);
+}
+
+.notice {
+  flex: none;
+  margin: 4px 4px 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(237 66 69 / 15%);
+  color: #ffb4ab;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.hotkey-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 10px 8px;
+}
+
+.field-caption {
+  color: var(--menu-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.keycaps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+
+.keycaps kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 9%);
+  color: var(--menu-text);
+  font-family: var(--md-font);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 7%);
+}
+
+.keycaps .plus {
+  color: var(--menu-faint);
+  font-size: 12px;
+}
+
+.menu-hint {
+  min-height: 18px;
+  margin: 0;
+  color: var(--menu-muted);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.menu-hint[data-tone="error"] {
+  color: #ffb4ab;
+}
+
+.menu-note {
+  margin: 0;
+  color: var(--menu-faint);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-row,
+  .option {
+    transition: none;
+  }
+}

@@ -35,23 +35,18 @@ fn main() -> Result<(), String> {
 
     let available = models.langs();
     let mut candidates: Vec<&str> = Vec::new();
-    for preferred in ["ru", "en", "uk"] {
+    for preferred in ["ru", "en"] {
         if let Some(language) = available.iter().copied().find(|item| *item == preferred) {
             candidates.push(language);
         }
     }
-    for language in available {
-        if !candidates.contains(&language) {
-            candidates.push(language);
-        }
-    }
-    if candidates.is_empty() {
-        return Err("the ASR model has no languages".to_owned());
+    if candidates.len() != 2 {
+        return Err("the ASR model needs both ru and en".to_owned());
     }
 
-    // Mirror the app: wait for enough speech, require a confident language,
-    // and only then create the ASR session. A short clip gets one last look
-    // with whatever text is available when it ends.
+    // For a file there is no reason to start provisionally: wait for a confident
+    // ru/en answer and transcribe once. The live app starts in Russian instead
+    // and only waits for this answer when deciding whether to switch to English.
     let mut language = None;
     let mut confidence = 0.0;
     let mut end = samples.len().min(24_000);

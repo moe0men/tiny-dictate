@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>TinyDictate</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="app-header">
+        <img class="app-icon" src="/icon.png" alt="" width="40" height="40" />
+        <h1>TinyDictate</h1>
+      </header>
+
+      <main class="app-main">
+        <section class="dictation" aria-label="Диктовка">
+          <button
+            id="mic-button"
+            class="mic-button"
+            type="button"
+            aria-label="Начать диктовку"
+            disabled
+          >
+            <svg class="icon icon-mic" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5-3c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"
+              />
+            </svg>
+            <svg class="icon icon-stop" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="7" y="7" width="10" height="10" rx="2" />
+            </svg>
+          </button>
+
+          <p id="status" class="status" role="status" aria-live="polite">
+            Загружаю модель…
+          </p>
+          <p id="status-hint" class="status-hint"></p>
+          <p id="hotkey-error" class="notice" role="alert" hidden></p>
+          <p id="action-error" class="notice" role="alert" hidden></p>
+
+          <div class="hotkey" aria-label="Горячая клавиша: Ctrl, Shift, Space">
+            <kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Shift</kbd
+            ><span aria-hidden="true">+</span><kbd>Space</kbd>
+          </div>
+        </section>
+
+        <section class="settings" aria-labelledby="settings-title">
+          <h2 id="settings-title">Настройки</h2>
+
+          <fieldset class="group">
+            <legend>Язык распознавания</legend>
+            <div class="segmented">
+              <label
+                ><input type="radio" name="language" value="ru" /><span
+                  >Русский</span
+                ></label
+              >
+              <label
+                ><input type="radio" name="language" value="en" /><span
+                  >English</span
+                ></label
+              >
+              <label
+                ><input type="radio" name="language" value="uk" /><span
+                  >Українська</span
+                ></label
+              >
+            </div>
+          </fieldset>
+
+          <fieldset class="group">
+            <legend>Оверлей</legend>
+            <div class="segmented">
+              <label
+                ><input
+                  type="radio"
+                  name="overlay"
+                  value="indicator"
+                /><span>Микрофон</span></label
+              >
+              <label
+                ><input type="radio" name="overlay" value="captions" /><span
+                  >Текст</span
+                ></label
+              >
+              <label
+                ><input type="radio" name="overlay" value="both" /><span
+                  >Микрофон + текст</span
+                ></label
+              >
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="corner">Угол экрана</label>
+            <div class="select-wrap">
+              <select id="corner">
+                <option value="top-left">Сверху слева</option>
+                <option value="top-right">Сверху справа</option>
+                <option value="bottom-left">Снизу слева</option>
+                <option value="bottom-right">Снизу справа</option>
+              </select>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label for="silence">Тишина до остановки</label>
+              <output id="silence-value" for="silence">7 с</output>
+            </div>
+            <input
+              id="silence"
+              type="range"
+              min="5"
+              max="10"
+              step="1"
+              value="7"
+            />
+          </div>
+
+          <p id="settings-error" class="notice" role="alert" hidden></p>
+        </section>
+      </main>
+
+      <footer class="app-footer">
+        Распознавание идёт локально. Модель tinyasr.
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

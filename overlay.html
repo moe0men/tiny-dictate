@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>TinyDictate</title>
+  </head>
+  <body class="overlay-body">
+    <main id="overlay-root" class="overlay" data-mode="both" data-phase="idle">
+      <div
+        class="mic-indicator"
+        role="img"
+        aria-label="Идёт запись с микрофона"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5-3c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"
+          />
+        </svg>
+      </div>
+
+      <section class="transcript" aria-label="Распознанный текст">
+        <header class="transcript-header">
+          <span class="record-dot" aria-hidden="true"></span>
+          <span class="transcript-title">Запись</span>
+        </header>
+        <p class="transcript-text" id="transcript-text" hidden>
+          <span id="committed"></span><span id="partial" class="partial"></span>
+        </p>
+        <p class="transcript-empty" id="transcript-empty">Слушаю…</p>
+      </section>
+    </main>
+
+    <script type="module" src="/src/overlay.ts"></script>
+  </body>
+</html>

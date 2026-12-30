@@ -1,0 +1,23 @@
+{
+  "name": "tiny-dictate",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "fetch-models": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-models.ps1"
+  },
+  "dependencies": {
+    "@fontsource/roboto": "^6.0.1",
+    "@tauri-apps/api": "^2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/node": "^26.6.12",
+    "typescript": "~6.0.3",
+    "vite": "^8.0.16"
+  }
+}

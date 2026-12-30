@@ -5,11 +5,17 @@ use std::ffi::c_void;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewWindow};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetWindowLongPtrW, SystemParametersInfoW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowLongPtrW, SystemParametersInfoW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use crate::settings::{Corner, OverlayMode, Settings};
+
+const EDGE_MARGIN: f64 = 16.0;
+/// A bottom-docked Windows taskbar that hides itself still slides over the
+/// bottom edge. Reserve a typical taskbar height so the overlay stays clear.
+const AUTO_HIDE_TASKBAR_CLEARANCE: f64 = 48.0;
 
 fn overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     app.get_webview_window("overlay")
@@ -67,20 +73,29 @@ pub fn configure(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     window
         .set_size(LogicalSize::new(width, height))
         .map_err(|error| format!("не удалось изменить размер оверлея: {error}"))?;
-    position(&window, settings.corner)
+    position(&window, settings.corner, width, height)
 }
 
-fn position(window: &WebviewWindow, corner: Corner) -> Result<(), String> {
-    let size = window
-        .outer_size()
-        .map_err(|error| format!("не удалось узнать размер оверлея: {error}"))?;
+fn position(
+    window: &WebviewWindow,
+    corner: Corner,
+    logical_width: f64,
+    logical_height: f64,
+) -> Result<(), String> {
     let scale = window
         .scale_factor()
         .map_err(|error| format!("не удалось узнать масштаб экрана: {error}"))?;
     let work = work_area()?;
-    let margin = (16.0 * scale).round() as i32;
-    let width = i32::try_from(size.width).map_err(|_| "оверлей слишком широкий".to_owned())?;
-    let height = i32::try_from(size.height).map_err(|_| "оверлей слишком высокий".to_owned())?;
+    let margin = (EDGE_MARGIN * scale).round() as i32;
+    let clearance = if taskbar_is_auto_hidden(&work) {
+        (AUTO_HIDE_TASKBAR_CLEARANCE * scale).round() as i32
+    } else {
+        0
+    };
+    // Use the requested logical size instead of a just-resized window's
+    // outer_size: the latter can still report the previous mode's geometry.
+    let width = (logical_width * scale).round() as i32;
+    let height = (logical_height * scale).round() as i32;
 
     let x = match corner {
         Corner::TopLeft | Corner::BottomLeft => work.left + margin,
@@ -88,12 +103,25 @@ fn position(window: &WebviewWindow, corner: Corner) -> Result<(), String> {
     };
     let y = match corner {
         Corner::TopLeft | Corner::TopRight => work.top + margin,
-        Corner::BottomLeft | Corner::BottomRight => work.bottom - height - margin,
+        Corner::BottomLeft | Corner::BottomRight => work.bottom - height - margin - clearance,
     };
 
     window
         .set_position(PhysicalPosition::new(x, y))
         .map_err(|error| format!("не удалось переместить оверлей: {error}"))
+}
+
+/// An auto-hidden taskbar does not reduce `SPI_GETWORKAREA`, so the work area
+/// covers the whole primary screen. Detecting that case lets bottom-corner
+/// overlays reserve space for the taskbar when it slides up.
+fn taskbar_is_auto_hidden(work: &RECT) -> bool {
+    // SAFETY: `GetSystemMetrics` only reads system-wide screen metrics.
+    let screen_width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let screen_height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    screen_width > 0
+        && screen_height > 0
+        && work.right - work.left >= screen_width
+        && work.bottom - work.top >= screen_height
 }
 
 fn work_area() -> Result<RECT, String> {

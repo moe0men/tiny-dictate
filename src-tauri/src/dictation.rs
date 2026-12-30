@@ -1,11 +1,13 @@
 //! The recognition worker: microphone audio in, live text and clipboard out.
 
+use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tinyasr::lid::Model as LanguageModel;
 use tinyasr::{Event, Models, Session};
 
 use crate::audio::{self, StreamResampler};
@@ -16,11 +18,14 @@ use crate::text::Transcript;
 
 const MAX_THREADS: usize = 4;
 const WORKER_POLL: Duration = Duration::from_millis(12);
+const LID_FIRST_TRY: Duration = Duration::from_millis(1500);
+const LID_RETRY: Duration = Duration::from_millis(500);
+const LID_MIN_CONFIDENCE: f32 = 0.5;
 
 #[derive(Debug)]
 pub enum WorkerCmd {
     Start {
-        language: String,
+        microphone: Option<String>,
         silence_timeout_secs: u64,
     },
     Stop,
@@ -30,6 +35,47 @@ pub enum WorkerCmd {
 pub struct ModelPaths {
     pub asr: PathBuf,
     pub vad: PathBuf,
+    pub lid: PathBuf,
+}
+
+/// Detects the spoken language once per recording, restricted to languages of the ASR model.
+struct LanguageDetector<'a> {
+    model: LanguageModel,
+    candidates: Vec<&'a str>,
+}
+
+impl<'a> LanguageDetector<'a> {
+    fn new(model: LanguageModel, models: &'a Models) -> Result<Self, String> {
+        let available = models.langs();
+        let mut candidates: Vec<&'a str> = Vec::new();
+        for preferred in ["ru", "en", "uk"] {
+            if let Some(language) = available.iter().copied().find(|item| *item == preferred) {
+                candidates.push(language);
+            }
+        }
+        for language in available {
+            if !candidates.contains(&language) {
+                candidates.push(language);
+            }
+        }
+        if candidates.is_empty() {
+            return Err("в модели распознавания нет доступных языков".to_owned());
+        }
+        Ok(Self { model, candidates })
+    }
+
+    fn detect(&self, audio: &[f32]) -> Option<(&'a str, f32)> {
+        let (detected, confidence) = self.model.detect(audio, &self.candidates)?;
+        self.candidates
+            .iter()
+            .copied()
+            .find(|candidate| *candidate == detected.as_str())
+            .map(|language| (language, confidence))
+    }
+
+    fn fallback(&self) -> &'a str {
+        self.candidates.first().copied().unwrap_or("en")
+    }
 }
 
 /// Loads the models once and keeps the worker alive for the whole process lifetime.
@@ -67,16 +113,29 @@ fn worker_main(shared: Arc<AppShared>, receiver: Receiver<WorkerCmd>, paths: Mod
         .unwrap_or(1)
         .clamp(1, MAX_THREADS);
     models.set_threads(threads);
+    let detector = match load_detector(&paths, &models, threads) {
+        Ok(detector) => detector,
+        Err(error) => {
+            *lock(&shared.worker_tx) = None;
+            set_status(&shared, Phase::Error, Some(error), false);
+            return;
+        }
+    };
     set_status(&shared, Phase::Idle, None, false);
 
     loop {
         match receiver.recv() {
             Ok(WorkerCmd::Start {
-                language,
+                microphone,
                 silence_timeout_secs,
-            }) => {
-                record_session(&shared, &models, &receiver, &language, silence_timeout_secs);
-            }
+            }) => record_session(
+                &shared,
+                &models,
+                &detector,
+                &receiver,
+                microphone.as_deref(),
+                silence_timeout_secs,
+            ),
             Ok(WorkerCmd::Stop) => {}
             Err(_) => break,
         }
@@ -85,23 +144,49 @@ fn worker_main(shared: Arc<AppShared>, receiver: Receiver<WorkerCmd>, paths: Mod
     *lock(&shared.worker_tx) = None;
 }
 
+fn load_detector<'a>(
+    paths: &ModelPaths,
+    models: &'a Models,
+    threads: usize,
+) -> Result<LanguageDetector<'a>, String> {
+    let lid_bytes = fs::read(&paths.lid).map_err(|error| {
+        format!(
+            "не удалось прочитать модель определения языка {}: {error}",
+            paths.lid.display()
+        )
+    })?;
+    let vad_bytes = fs::read(&paths.vad)
+        .map_err(|error| format!("не удалось прочитать модель VAD: {error}"))?;
+    let mut model = LanguageModel::from_bytes(&lid_bytes)
+        .map_err(|error| format!("не удалось загрузить модель определения языка: {error}"))?;
+    model
+        .set_vad(&vad_bytes)
+        .map_err(|error| format!("не удалось подготовить VAD для определения языка: {error}"))?;
+    model.set_threads(threads);
+    LanguageDetector::new(model, models)
+}
+
+fn open_session<'a>(
+    models: &'a Models,
+    language: &str,
+    buffered: &[f32],
+) -> Result<(Session<'a>, Vec<Event>), String> {
+    let mut session = Session::new(models, language, tinyasr::Options::default())
+        .map_err(|error| format!("не удалось начать распознавание ({language}): {error}"))?;
+    let events = session.push(buffered);
+    Ok((session, events))
+}
+
 fn record_session(
     shared: &AppShared,
     models: &Models,
+    detector: &LanguageDetector<'_>,
     receiver: &Receiver<WorkerCmd>,
-    language: &str,
+    microphone: Option<&str>,
     silence_timeout_secs: u64,
 ) {
-    let mut session = match Session::new(models, language, tinyasr::Options::default()) {
-        Ok(session) => session,
-        Err(error) => {
-            fail(shared, format!("не удалось начать распознавание: {error}"));
-            return;
-        }
-    };
-
     let (audio_tx, audio_rx) = mpsc::channel::<Vec<f32>>();
-    let capture = match audio::start_capture(audio_tx) {
+    let capture = match audio::start_capture(audio_tx, microphone) {
         Ok(capture) => capture,
         Err(error) => {
             fail(shared, error);
@@ -125,6 +210,10 @@ fn record_session(
     let mut last_full = String::new();
     let mut last_activity = Instant::now();
     let timeout = Duration::from_secs(silence_timeout_secs.clamp(5, 10));
+    let detection_started = Instant::now();
+    let mut last_detection_try = Instant::now();
+    let mut buffered = Vec::<f32>::new();
+    let mut session: Option<Session<'_>> = None;
 
     'recording: loop {
         let mut drained = 0_u32;
@@ -139,18 +228,55 @@ fn record_session(
                     if resampled.is_empty() {
                         continue;
                     }
-                    let events = session.push(&resampled);
-                    apply_events(
-                        shared,
-                        &mut transcript,
-                        &mut last_full,
-                        &mut last_activity,
-                        &mut typist,
-                        &mut live_typing,
-                        events,
-                    );
+                    if let Some(session) = session.as_mut() {
+                        let events = session.push(&resampled);
+                        apply_events(
+                            shared,
+                            &mut transcript,
+                            &mut last_full,
+                            &mut last_activity,
+                            &mut typist,
+                            &mut live_typing,
+                            events,
+                        );
+                    } else {
+                        buffered.extend_from_slice(&resampled);
+                    }
                 }
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+            }
+        }
+
+        // Keep buffering while tinylid listens for the first clear speech; once the
+        // language is known, the whole prefix goes into a single ASR session.
+        if session.is_none()
+            && detection_started.elapsed() >= LID_FIRST_TRY
+            && last_detection_try.elapsed() >= LID_RETRY
+        {
+            last_detection_try = Instant::now();
+            if let Some((language, confidence)) = detector.detect(&buffered)
+                && confidence >= LID_MIN_CONFIDENCE
+            {
+                match open_session(models, language, &buffered) {
+                    Ok((new_session, events)) => {
+                        session = Some(new_session);
+                        buffered.clear();
+                        last_activity = Instant::now();
+                        apply_events(
+                            shared,
+                            &mut transcript,
+                            &mut last_full,
+                            &mut last_activity,
+                            &mut typist,
+                            &mut live_typing,
+                            events,
+                        );
+                    }
+                    Err(error) => {
+                        fail(shared, error);
+                        return;
+                    }
+                }
             }
         }
 
@@ -170,18 +296,56 @@ fn record_session(
     set_status(shared, Phase::Finishing, None, false);
 
     let tail = resampler.flush();
-    if !tail.is_empty() {
-        let events = session.push(&tail);
-        apply_events(
-            shared,
-            &mut transcript,
-            &mut last_full,
-            &mut last_activity,
-            &mut typist,
-            &mut live_typing,
-            events,
-        );
+    if let Some(session) = session.as_mut() {
+        if !tail.is_empty() {
+            let events = session.push(&tail);
+            apply_events(
+                shared,
+                &mut transcript,
+                &mut last_full,
+                &mut last_activity,
+                &mut typist,
+                &mut live_typing,
+                events,
+            );
+        }
+    } else {
+        buffered.extend_from_slice(&tail);
     }
+
+    // A recording stopped before tinylid had enough speech still gets one last
+    // attempt; otherwise use the most likely language of this model.
+    let mut session = match session {
+        Some(session) => session,
+        None => {
+            let detected = if buffered.is_empty() {
+                None
+            } else {
+                detector
+                    .detect(&buffered)
+                    .map(|(language, _confidence)| language)
+            };
+            let language = detected.unwrap_or_else(|| detector.fallback());
+            match open_session(models, language, &buffered) {
+                Ok((new_session, events)) => {
+                    apply_events(
+                        shared,
+                        &mut transcript,
+                        &mut last_full,
+                        &mut last_activity,
+                        &mut typist,
+                        &mut live_typing,
+                        events,
+                    );
+                    new_session
+                }
+                Err(error) => {
+                    fail(shared, error);
+                    return;
+                }
+            }
+        }
+    };
     let finish_events = session.finish();
     apply_events(
         shared,

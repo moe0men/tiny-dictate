@@ -4,6 +4,7 @@
 //! cargo run --example transcribe_wav -- path/to/audio.wav
 //! ```
 
+use tinyasr::lid::Model as LanguageModel;
 use tinyasr::{Event, Models, Session, Word};
 
 fn main() -> Result<(), String> {
@@ -13,12 +14,82 @@ fn main() -> Result<(), String> {
     let bytes = std::fs::read(&path).map_err(|error| format!("{path}: {error}"))?;
     let samples = read_pcm16_mono_16k(&bytes)?;
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let models = Models::load_file(
+    let mut models = Models::load_file(
         format!("{manifest_dir}/resources/models/en-ru-uk.tzf"),
         format!("{manifest_dir}/resources/models/silero_vad.onnx"),
     )
     .map_err(str::to_owned)?;
-    let mut session = Session::new(&models, "en", tinyasr::Options::default())?;
+    let threads = std::thread::available_parallelism()
+        .map(|value| value.get())
+        .unwrap_or(1)
+        .clamp(1, 4);
+    models.set_threads(threads);
+
+    let vad_bytes = std::fs::read(format!("{manifest_dir}/resources/models/silero_vad.onnx"))
+        .map_err(|error| format!("silero_vad.onnx: {error}"))?;
+    let mut language_model =
+        LanguageModel::from_file(format!("{manifest_dir}/resources/models/tinylid.bin"))
+            .map_err(str::to_owned)?;
+    language_model.set_vad(&vad_bytes).map_err(str::to_owned)?;
+    language_model.set_threads(threads);
+
+    let available = models.langs();
+    let mut candidates: Vec<&str> = Vec::new();
+    for preferred in ["ru", "en", "uk"] {
+        if let Some(language) = available.iter().copied().find(|item| *item == preferred) {
+            candidates.push(language);
+        }
+    }
+    for language in available {
+        if !candidates.contains(&language) {
+            candidates.push(language);
+        }
+    }
+    if candidates.is_empty() {
+        return Err("the ASR model has no languages".to_owned());
+    }
+
+    // Mirror the app: wait for enough speech, require a confident language,
+    // and only then create the ASR session. A short clip gets one last look
+    // with whatever text is available when it ends.
+    let mut language = None;
+    let mut confidence = 0.0;
+    let mut end = samples.len().min(24_000);
+    if end > 0 {
+        loop {
+            if let Some((detected, score)) = language_model.detect(&samples[..end], &candidates)
+                && score >= 0.5
+            {
+                language = Some(detected);
+                confidence = score;
+                break;
+            }
+            if end == samples.len() {
+                break;
+            }
+            end = (end + 8_000).min(samples.len());
+        }
+    }
+    let language = match language {
+        Some(language) => language,
+        None => {
+            let detected = if samples.is_empty() {
+                None
+            } else {
+                language_model.detect(&samples, &candidates)
+            };
+            match detected {
+                Some((language, score)) => {
+                    confidence = score;
+                    language
+                }
+                None => candidates[0].to_owned(),
+            }
+        }
+    };
+    println!("language: {language} (p={confidence:.2})");
+
+    let mut session = Session::new(&models, &language, tinyasr::Options::default())?;
     let mut committed: Vec<Word> = Vec::new();
 
     for chunk in samples.chunks(1_600) {

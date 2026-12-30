@@ -6,13 +6,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::hotkey::{DEFAULT_HOTKEY, HotkeySpec};
+
 const SETTINGS_FILE: &str = "settings.json";
-const DEFAULT_LANGUAGE: &str = "ru";
 const MIN_SILENCE_SECS: u64 = 5;
 const MAX_SILENCE_SECS: u64 = 10;
-
-/// Languages shipped with the bundled `en-ru-uk` model.
-pub const LANGUAGES: [&str; 3] = ["ru", "en", "uk"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -36,7 +34,8 @@ pub enum Corner {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    pub language: String,
+    pub hotkey: String,
+    pub microphone: Option<String>,
     pub overlay: OverlayMode,
     pub corner: Corner,
     pub silence_timeout_secs: u64,
@@ -45,7 +44,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            language: DEFAULT_LANGUAGE.to_owned(),
+            hotkey: DEFAULT_HOTKEY.to_owned(),
+            microphone: None,
             overlay: OverlayMode::default(),
             corner: Corner::default(),
             silence_timeout_secs: 7,
@@ -57,9 +57,15 @@ impl Settings {
     /// Keeps values from the UI and from disk inside the supported ranges.
     #[must_use]
     pub fn normalized(mut self) -> Self {
-        if !LANGUAGES.contains(&self.language.as_str()) {
-            self.language = DEFAULT_LANGUAGE.to_owned();
-        }
+        self.hotkey = match HotkeySpec::parse(&self.hotkey) {
+            Ok(spec) => spec.display(),
+            Err(_) => DEFAULT_HOTKEY.to_owned(),
+        };
+        self.microphone = self
+            .microphone
+            .take()
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
         self.silence_timeout_secs = self
             .silence_timeout_secs
             .clamp(MIN_SILENCE_SECS, MAX_SILENCE_SECS);
@@ -110,28 +116,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalizes_unknown_language_and_timeout() {
+    fn fixes_invalid_hotkey_and_timeout() {
         let settings = Settings {
-            language: "de".to_owned(),
+            hotkey: "Shift+A".to_owned(),
+            microphone: Some("   ".to_owned()),
             overlay: OverlayMode::Captions,
             corner: Corner::BottomLeft,
             silence_timeout_secs: 42,
         }
         .normalized();
 
-        assert_eq!(settings.language, "ru");
+        assert_eq!(settings.hotkey, DEFAULT_HOTKEY);
+        assert_eq!(settings.microphone, None);
         assert_eq!(settings.overlay, OverlayMode::Captions);
         assert_eq!(settings.corner, Corner::BottomLeft);
         assert_eq!(settings.silence_timeout_secs, 10);
     }
 
     #[test]
+    fn canonicalizes_a_valid_hotkey() {
+        let settings = Settings {
+            hotkey: "shift + ctrl + f4".to_owned(),
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!(settings.hotkey, "Ctrl+Shift+F4");
+    }
+
+    #[test]
     fn defaults_are_sane() {
         let settings = Settings::default();
-        assert_eq!(settings.language, "ru");
+        assert_eq!(settings.hotkey, DEFAULT_HOTKEY);
+        assert_eq!(settings.microphone, None);
         assert_eq!(settings.overlay, OverlayMode::Both);
         assert_eq!(settings.corner, Corner::TopRight);
         assert_eq!(settings.silence_timeout_secs, 7);
+    }
+
+    #[test]
+    fn ignores_the_removed_language_field() {
+        let settings: Settings = serde_json::from_str(r#"{"language":"en","overlay":"captions"}"#)
+            .expect("old settings file parses");
+        let settings = settings.normalized();
+        assert_eq!(settings.hotkey, DEFAULT_HOTKEY);
+        assert_eq!(settings.overlay, OverlayMode::Captions);
     }
 
     #[test]
@@ -141,7 +169,8 @@ mod tests {
             .join(format!("test-settings-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let settings = Settings {
-            language: "en".to_owned(),
+            hotkey: "Alt+F9".to_owned(),
+            microphone: Some("USB microphone".to_owned()),
             overlay: OverlayMode::Indicator,
             corner: Corner::BottomRight,
             silence_timeout_secs: 9,

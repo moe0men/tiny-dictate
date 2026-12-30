@@ -19,6 +19,7 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager, State, WindowEvent};
 
 use crate::dictation::ModelPaths;
+use crate::hotkey::HotkeySpec;
 use crate::settings::Settings;
 use crate::state::{
     AppShared, AppStatus, Phase, emit_settings, lock, set_hotkey_error, set_status,
@@ -35,7 +36,8 @@ pub fn run() -> tauri::Result<()> {
             get_settings,
             set_settings,
             get_status,
-            toggle_dictation
+            toggle_dictation,
+            list_microphones
         ])
         .setup(|app| {
             if let Err(error) = setup_app(app) {
@@ -64,6 +66,8 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
         settings: Mutex::new(settings.clone()),
         status: Mutex::new(AppStatus::loading()),
         control: Mutex::new(()),
+        settings_edit: Mutex::new(()),
+        hotkey: Mutex::new(None),
         worker_tx: Mutex::new(None),
     });
     app.manage(shared.clone());
@@ -83,7 +87,8 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
         Err(error) => set_status(&shared, Phase::Error, Some(error), false),
     }
 
-    if let Err(error) = hotkey::spawn(handle) {
+    let spec = HotkeySpec::parse(&settings.hotkey).unwrap_or_default();
+    if let Err(error) = hotkey::apply(&shared, &spec) {
         set_hotkey_error(&shared, Some(error));
     }
     Ok(())
@@ -103,29 +108,58 @@ fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
 
     #[cfg(not(debug_assertions))]
     {
+        let mut candidates = Vec::new();
         if let Ok(dir) = app.path().app_config_dir() {
-            if std::fs::create_dir_all(&dir).is_ok() {
-                return Ok(dir);
+            candidates.push(dir);
+        }
+        if let Ok(dir) = app.path().app_local_data_dir() {
+            candidates.push(dir);
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            candidates.push(PathBuf::from(local).join("Temp").join("TinyDictate"));
+        }
+        candidates.push(std::env::temp_dir().join("TinyDictate"));
+        if let Some(data) = std::env::var_os("ProgramData") {
+            candidates.push(PathBuf::from(data).join("TinyDictate"));
+        }
+
+        let mut failures = Vec::new();
+        for candidate in candidates {
+            match writable_settings_dir(&candidate) {
+                Ok(()) => return Ok(candidate),
+                Err(error) => failures.push(format!("{}: {error}", candidate.display())),
             }
         }
-        let fallback = std::env::temp_dir().join("TinyDictate");
-        std::fs::create_dir_all(&fallback)
-            .map_err(|error| format!("не удалось создать папку настроек: {error}"))?;
-        Ok(fallback)
+        Err(format!(
+            "не удалось создать папку настроек. Проверены пути: {}",
+            failures.join("; ")
+        ))
     }
+}
+
+#[cfg(not(debug_assertions))]
+fn writable_settings_dir(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    let probe = dir.join(format!(".write-test-{}", std::process::id()));
+    std::fs::write(&probe, b"").map_err(|error| error.to_string())?;
+    let _ = std::fs::remove_file(&probe);
+    Ok(())
 }
 
 fn model_paths(app: &AppHandle) -> Result<ModelPaths, String> {
     const ASR: &str = "models/en-ru-uk.tzf";
     const VAD: &str = "models/silero_vad.onnx";
+    const LID: &str = "models/tinylid.bin";
 
-    if let (Ok(asr), Ok(vad)) = (
+    if let (Ok(asr), Ok(vad), Ok(lid)) = (
         app.path().resolve(ASR, BaseDirectory::Resource),
         app.path().resolve(VAD, BaseDirectory::Resource),
+        app.path().resolve(LID, BaseDirectory::Resource),
     ) && asr.is_file()
         && vad.is_file()
+        && lid.is_file()
     {
-        return Ok(ModelPaths { asr, vad });
+        return Ok(ModelPaths { asr, vad, lid });
     }
 
     let dev_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -133,11 +167,12 @@ fn model_paths(app: &AppHandle) -> Result<ModelPaths, String> {
         .join("models");
     let asr = dev_dir.join("en-ru-uk.tzf");
     let vad = dev_dir.join("silero_vad.onnx");
-    if asr.is_file() && vad.is_file() {
-        return Ok(ModelPaths { asr, vad });
+    let lid = dev_dir.join("tinylid.bin");
+    if asr.is_file() && vad.is_file() && lid.is_file() {
+        return Ok(ModelPaths { asr, vad, lid });
     }
 
-    Err("файлы модели не найдены. Выполните npm run fetch-models перед сборкой.".to_owned())
+    Err("файлы моделей не найдены. Выполните npm run fetch-models перед сборкой.".to_owned())
 }
 
 #[tauri::command]
@@ -152,13 +187,38 @@ fn get_status(shared: State<'_, Arc<AppShared>>) -> AppStatus {
 
 #[tauri::command]
 fn set_settings(shared: State<'_, Arc<AppShared>>, settings: Settings) -> Result<Settings, String> {
+    let _edit = lock(&shared.settings_edit);
+    let new_spec = HotkeySpec::parse(&settings.hotkey)?;
     let normalized = settings.normalized();
-    normalized.save(&shared.config_dir)?;
+    let previous = lock(&shared.settings).clone();
+    let previous_spec = HotkeySpec::parse(&previous.hotkey).unwrap_or_default();
+    let needs_registration = new_spec != previous_spec || lock(&shared.hotkey).is_none();
+
+    if needs_registration && let Err(error) = hotkey::apply(&shared, &new_spec) {
+        set_hotkey_error(&shared, Some(error.clone()));
+        return Err(error);
+    }
+    if let Err(error) = normalized.save(&shared.config_dir) {
+        if needs_registration && let Err(revert_error) = hotkey::apply(&shared, &previous_spec) {
+            eprintln!("settings: cannot restore the previous hotkey: {revert_error}");
+        }
+        return Err(error);
+    }
+
     *lock(&shared.settings) = normalized.clone();
-    let overlay_result = overlay::configure(&shared.app, &normalized);
+    if let Err(error) = overlay::configure(&shared.app, &normalized) {
+        eprintln!("settings: cannot update the overlay: {error}");
+    }
+    if lock(&shared.hotkey).is_some() {
+        set_hotkey_error(&shared, None);
+    }
     emit_settings(&shared, &normalized);
-    overlay_result?;
     Ok(normalized)
+}
+
+#[tauri::command]
+fn list_microphones() -> Result<Vec<String>, String> {
+    audio::input_devices()
 }
 
 #[tauri::command]

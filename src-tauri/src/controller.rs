@@ -37,7 +37,7 @@ fn start(shared: &Arc<AppShared>) -> Result<(), String> {
     set_status(shared, Phase::Recording, None, false);
     worker
         .send(WorkerCmd::Start {
-            language: settings.language,
+            microphone: settings.microphone.clone(),
             silence_timeout_secs: settings.silence_timeout_secs,
         })
         .map_err(|_| "обработчик распознавания недоступен".to_owned())

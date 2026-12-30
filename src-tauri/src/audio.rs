@@ -17,16 +17,54 @@ pub struct Capture {
     pub sample_rate: u32,
 }
 
-/// Opens the default input device and starts delivering mono `f32` frames.
+/// Lists the names of the available input devices without duplicates.
 ///
 /// # Errors
 ///
-/// Returns a message when no input device exists, its format is not supported, or the
-/// stream cannot be opened or started.
-pub fn start_capture(sender: Sender<Vec<f32>>) -> Result<Capture, String> {
+/// Returns a message when the audio host cannot enumerate its input devices.
+pub fn input_devices() -> Result<Vec<String>, String> {
     let host = cpal::default_host();
-    let Some(device) = host.default_input_device() else {
-        return Err("микрофон не найден".to_owned());
+    let devices = host
+        .input_devices()
+        .map_err(|error| format!("не удалось получить список микрофонов: {error}"))?;
+    let mut names = Vec::new();
+    for device in devices {
+        let Ok(name) = device.name() else {
+            continue;
+        };
+        let name = name.trim().to_owned();
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+/// Opens the requested input device (or the system default) and starts delivering
+/// mono `f32` frames.
+///
+/// # Errors
+///
+/// Returns a message when the selected device is unavailable, its format is not
+/// supported, or the stream cannot be opened or started.
+pub fn start_capture(sender: Sender<Vec<f32>>, requested: Option<&str>) -> Result<Capture, String> {
+    let host = cpal::default_host();
+    let device = match requested.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => {
+            let devices = host
+                .input_devices()
+                .map_err(|error| format!("не удалось получить список микрофонов: {error}"))?;
+            devices
+                .filter_map(|device| match device.name() {
+                    Ok(device_name) if device_name.trim() == name => Some(device),
+                    _ => None,
+                })
+                .next()
+                .ok_or_else(|| format!("выбранный микрофон недоступен: {name}"))?
+        }
+        None => host
+            .default_input_device()
+            .ok_or_else(|| "микрофон не найден".to_owned())?,
     };
     let supported = device
         .default_input_config()

@@ -8,8 +8,10 @@ is not affiliated with or endorsed by these projects.
 - Project: <https://github.com/dkaraush/tinyasr>
 - Pinned revision: `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`
 - License: Apache License 2.0. The full license text is in [LICENSE](LICENSE).
-- The bundled model files `models/en-ru-uk.tzf` and `models/silero_vad.onnx` are
-  copied unmodified from the pinned tinyasr revision at build time.
+- The bundled model files `models/en-ru-uk.tzf`, `models/silero_vad.onnx` and
+  `models/tinylid.bin` are copied unmodified from the pinned tinyasr revision
+  at build time. `tinylid` is the spoken-language identification model shipped
+  by tinyasr.
 
 ## Silero VAD
 

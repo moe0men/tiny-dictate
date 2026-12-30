@@ -73,16 +73,69 @@ fn webview_data_dir(app: &AppHandle) -> Option<PathBuf> {
 
     #[cfg(not(debug_assertions))]
     {
-        if let Ok(dir) = app
-            .path()
-            .app_local_data_dir()
-            .map(|dir| dir.join("webview"))
+        let mut candidates = Vec::new();
+        if is_elevated() {
+            // With UAC/Administrator Protection, the elevated process may not be
+            // able to use the profile of the unprivileged user for WebView2.
+            candidates.push(std::env::temp_dir().join("TinyDictate").join("webview"));
+        } else if let Ok(dir) = app.path().app_local_data_dir()
+            && let Some(base) = dir.parent()
         {
-            if std::fs::create_dir_all(&dir).is_ok() {
-                return Some(dir);
-            }
+            // Use the user's local Temp instead of the roaming/config folder:
+            // WebView2 creates many files that do not need to roam.
+            candidates.push(base.join("Temp").join("TinyDictate").join("webview"));
         }
-        let fallback = std::env::temp_dir().join("TinyDictate").join("webview");
-        std::fs::create_dir_all(&fallback).ok().map(|()| fallback)
+        candidates.push(std::env::temp_dir().join("TinyDictate").join("webview"));
+        if let Some(data_dir) = std::env::var_os("ProgramData") {
+            candidates.push(PathBuf::from(data_dir).join("TinyDictate").join("webview"));
+        }
+
+        candidates
+            .into_iter()
+            .find(|dir| writable_dir(dir).is_some())
     }
+}
+
+#[cfg(not(debug_assertions))]
+fn writable_dir(dir: &std::path::Path) -> Option<PathBuf> {
+    std::fs::create_dir_all(dir).ok()?;
+    let probe = dir.join(format!(".write-test-{}", std::process::id()));
+    std::fs::write(&probe, b"").ok()?;
+    let _ = std::fs::remove_file(&probe);
+    Some(dir.to_owned())
+}
+
+#[cfg(not(debug_assertions))]
+fn is_elevated() -> bool {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{
+        GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut token = HANDLE::default();
+    // SAFETY: `GetCurrentProcess` returns a pseudo-handle; `OpenProcessToken`
+    // initializes `token` with a real handle that we close below.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.is_err() {
+        return false;
+    }
+
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut returned = 0_u32;
+    // SAFETY: `elevation` is a valid writable buffer of the declared size and
+    // `token` was opened with TOKEN_QUERY on this thread.
+    let result = unsafe {
+        GetTokenInformation(
+            token,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut returned,
+        )
+    };
+    // SAFETY: `token` is owned by this function and is closed exactly once.
+    unsafe {
+        let _ = CloseHandle(token);
+    }
+    result.is_ok() && elevation.TokenIsElevated != 0
 }

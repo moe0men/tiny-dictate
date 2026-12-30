@@ -38,36 +38,71 @@
           <p id="status-hint" class="status-hint"></p>
           <p id="hotkey-error" class="notice" role="alert" hidden></p>
           <p id="action-error" class="notice" role="alert" hidden></p>
-
-          <div class="hotkey" aria-label="Горячая клавиша: Ctrl, Shift, Space">
-            <kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Shift</kbd
-            ><span aria-hidden="true">+</span><kbd>Space</kbd>
-          </div>
         </section>
 
         <section class="settings" aria-labelledby="settings-title">
           <h2 id="settings-title">Настройки</h2>
 
-          <fieldset class="group">
-            <legend>Язык распознавания</legend>
-            <div class="segmented">
-              <label
-                ><input type="radio" name="language" value="ru" /><span
-                  >Русский</span
-                ></label
+          <div class="field hotkey-setting">
+            <span class="field-label">Горячая клавиша</span>
+            <div class="hotkey-controls">
+              <div
+                id="hotkey-display"
+                class="hotkey-display"
+                role="group"
+                aria-label="Текущее сочетание"
               >
-              <label
-                ><input type="radio" name="language" value="en" /><span
-                  >English</span
-                ></label
+                <kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Shift</kbd
+                ><span aria-hidden="true">+</span><kbd>Space</kbd>
+              </div>
+              <button
+                id="hotkey-change"
+                class="button-tonal"
+                type="button"
+                aria-label="Изменить горячую клавишу"
+                aria-describedby="hotkey-display"
+                disabled
               >
-              <label
-                ><input type="radio" name="language" value="uk" /><span
-                  >Українська</span
-                ></label
-              >
+                Изменить
+              </button>
             </div>
-          </fieldset>
+            <p
+              id="hotkey-capture-hint"
+              class="field-hint"
+              role="status"
+              aria-live="polite"
+              hidden
+            ></p>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="microphone">Микрофон</label>
+              <div class="select-wrap">
+                <select id="microphone">
+                  <option value="">Системный по умолчанию</option>
+                </select>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" />
+                </svg>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="corner">Угол экрана</label>
+              <div class="select-wrap">
+                <select id="corner">
+                  <option value="top-left">Сверху слева</option>
+                  <option value="top-right">Сверху справа</option>
+                  <option value="bottom-left">Снизу слева</option>
+                  <option value="bottom-right">Снизу справа</option>
+                </select>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" />
+                </svg>
+              </div>
+            </div>
+          </div>
 
           <fieldset class="group">
             <legend>Оверлей</legend>
@@ -77,7 +112,7 @@
                   type="radio"
                   name="overlay"
                   value="indicator"
-                /><span>Микрофон</span></label
+                /><span>Индикатор</span></label
               >
               <label
                 ><input type="radio" name="overlay" value="captions" /><span
@@ -86,26 +121,11 @@
               >
               <label
                 ><input type="radio" name="overlay" value="both" /><span
-                  >Микрофон + текст</span
+                  >Индикатор + текст</span
                 ></label
               >
             </div>
           </fieldset>
-
-          <div class="field">
-            <label for="corner">Угол экрана</label>
-            <div class="select-wrap">
-              <select id="corner">
-                <option value="top-left">Сверху слева</option>
-                <option value="top-right">Сверху справа</option>
-                <option value="bottom-left">Снизу слева</option>
-                <option value="bottom-right">Снизу справа</option>
-              </select>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" />
-              </svg>
-            </div>
-          </div>
 
           <div class="field">
             <div class="field-head">
@@ -127,7 +147,7 @@
       </main>
 
       <footer class="app-footer">
-        Распознавание идёт локально. Модель tinyasr.
+        Распознавание идёт локально. Язык определяется автоматически.
       </footer>
     </div>
 

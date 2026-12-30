@@ -14,7 +14,8 @@ type OverlayMode = "indicator" | "captions" | "both";
 type Phase = "loading" | "idle" | "recording" | "finishing" | "error";
 
 interface Settings {
-  language: string;
+  hotkey: string;
+  microphone: string | null;
   overlay: OverlayMode;
   corner: string;
   silence_timeout_secs: number;

@@ -1,6 +1,6 @@
 [package]
 name = "tiny-dictate"
-version = "0.1.0"
+version = "0.2.0"
 description = "Private Windows dictation app powered by tinyasr"
 authors = ["moe0men"]
 edition = "2024"
@@ -32,8 +32,10 @@ arboard = { version = "3.7", default-features = false }
 uiautomation = { version = "0.26", features = ["pattern"] }
 windows = { version = "0.101", features = [
     "Win32_Foundation",
+    "Win32_Security",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_Threading",
 ] }
 
 

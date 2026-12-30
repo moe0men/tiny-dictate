@@ -8,6 +8,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::dictation::WorkerCmd;
+use crate::hotkey::Registration as HotkeyRegistration;
 use crate::settings::Settings;
 
 pub const EVENT_STATE: &str = "dictation:state";
@@ -63,6 +64,9 @@ pub struct AppShared {
     pub status: Mutex<AppStatus>,
     /// Serializes start/stop transitions from the hotkey thread and the UI.
     pub control: Mutex<()>,
+    /// Serializes settings edits, including hotkey re-registration and its rollback.
+    pub settings_edit: Mutex<()>,
+    pub hotkey: Mutex<Option<HotkeyRegistration>>,
     pub worker_tx: Mutex<Option<Sender<WorkerCmd>>>,
 }
 

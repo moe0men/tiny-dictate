@@ -263,7 +263,7 @@ src-tauri/
 scripts/fetch-models.ps1         скачивание и SHA-256 моделей
 scripts/package-portable.ps1     staging и ZIP портативной версии
 .github/workflows/windows-build.yml  сборка и релиз на GitHub
-docs/                            баннер, скриншоты, текст для portable ZIP
+docs/                            скриншоты, GIF и текст для portable ZIP
 ```
 
 Основные команды Tauri (`invoke`) из `lib.rs`: `get_settings`, `set_settings`,
@@ -482,14 +482,21 @@ exe/моделей и обязательных файлов внутри арх�
   сеансе Windows.
 - Tray-only release может не иметь видимого окна для CUA/скриншот-инструментов,
   пока панель не открыта. Это не повод возвращать главное окно.
-- В репозитории есть `docs/screenshots/tray-menu.png` (380×420 @2x) и
-  `tray-overlay.png` (тот же размер), а также `overlay-both.png` (952×304) и
-  `overlay-indicator.png` (160×160). Все снимки сделаны рендером собранного
-  фронтенда в headless Chromium с подставленными ответами Tauri-команд (не с
-  живого release); оверлей снят поверх градиентной подложки-«рабочего стола».
-  При изменении вёрстки их нужно обновлять или убирать из README.
-  `docs/banner.png` — старый баннер; при изменении внешнего вида обновите его
-  или уберите из README.
+- Медиа для README лежит в `docs/screenshots/`: `recording.gif` (840×304,
+  анимация появления текста в оверлее), `settings-main.png`,
+  `settings-hotkey.png`, `settings-microphone.png`, `settings-overlay.png`,
+  `settings-corner.png`, `settings-silence.png`, `settings-autostart.png`
+  (все 760×840, то есть 380×420 @2x), `overlay-text.png` (840×304),
+  `overlay-both.png` (952×304) и `overlay-indicator.png` (160×160). Это
+  рендеры собранного фронтенда в headless Chromium (Playwright) с
+  подставленными ответами Tauri-команд, а не снимки живого релиза; GIF собран
+  из кадров скриптом, скороговорка «Ехал Грека через реку, видит Грека — в
+  реке рак.» появляется пословно (21 кадр). В моке микрофонов — нейтральные
+  имена устройств. При изменении вёрстки медиа нужно переснять. Старый
+  `docs/banner.png` удалён.
+- README оформлен под будущую публикацию репозитория (без упоминаний токена и
+  приватного доступа). Сам репозиторий не переключать в публичный без прямой
+  команды владельца.
 
 ## Что важно при следующих изменениях
 

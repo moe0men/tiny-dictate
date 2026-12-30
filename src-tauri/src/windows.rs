@@ -20,7 +20,7 @@ pub fn create(app: &tauri::App) -> Result<(), String> {
 
     let mut tray = WebviewWindowBuilder::new(app, "tray", WebviewUrl::App("tray.html".into()))
         .title("TinyDictate")
-        .inner_size(380.0, 500.0)
+        .inner_size(380.0, 452.0)
         .resizable(false)
         .decorations(false)
         .transparent(true)

@@ -33,7 +33,7 @@ static ICON_LOCK: Mutex<()> = Mutex::new(());
 /// Returns a message when the tray icon cannot be created.
 pub fn setup(app: &AppHandle) -> Result<(), String> {
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("TinyDictate — ЛКМ: начать/остановить, ПКМ: настройки")
+        .tooltip("TinyDictate")
         .on_tray_icon_event(|tray, event| {
             let TrayIconEvent::Click {
                 button,
@@ -113,15 +113,6 @@ fn apply_icon(app: &AppHandle) {
         && let Err(error) = tray.set_icon(Some(icon))
     {
         eprintln!("tray: cannot restore the default icon: {error}");
-    }
-
-    let tooltip = if recording {
-        "TinyDictate — идёт запись. ЛКМ: остановить, ПКМ: настройки"
-    } else {
-        "TinyDictate — ЛКМ: начать/остановить, ПКМ: настройки"
-    };
-    if let Err(error) = tray.set_tooltip(Some(tooltip)) {
-        eprintln!("tray: cannot update the tooltip: {error}");
     }
 }
 

@@ -18,8 +18,8 @@ const DEFAULT_GLASS_TRANSPARENCY: u8 = 45;
 #[serde(rename_all = "lowercase")]
 pub enum OverlayMode {
     Indicator,
-    Captions,
     #[default]
+    Captions,
     Both,
 }
 
@@ -27,9 +27,9 @@ pub enum OverlayMode {
 #[serde(rename_all = "kebab-case")]
 pub enum Corner {
     TopLeft,
-    #[default]
     TopRight,
     BottomLeft,
+    #[default]
     BottomRight,
 }
 
@@ -158,8 +158,8 @@ mod tests {
         let settings = Settings::default();
         assert_eq!(settings.hotkey, DEFAULT_HOTKEY);
         assert_eq!(settings.microphone, None);
-        assert_eq!(settings.overlay, OverlayMode::Both);
-        assert_eq!(settings.corner, Corner::TopRight);
+        assert_eq!(settings.overlay, OverlayMode::Captions);
+        assert_eq!(settings.corner, Corner::BottomRight);
         assert_eq!(settings.silence_timeout_secs, 5);
         assert_eq!(settings.glass_transparency, DEFAULT_GLASS_TRANSPARENCY);
     }

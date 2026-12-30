@@ -115,6 +115,7 @@ function byId<T extends HTMLElement>(id: string): T {
 }
 
 const menu = document.querySelector<HTMLElement>(".menu")!;
+const menuHeader = document.querySelector<HTMLElement>(".menu-header")!;
 const menuContent = byId<HTMLElement>("menu-content");
 const menuFooter = byId<HTMLElement>("menu-footer");
 const backButton = byId<HTMLButtonElement>("back-button");
@@ -447,6 +448,7 @@ function navigate(view: View, focus = false): void {
   }
 
   const main = view === "main";
+  menuHeader.hidden = main;
   headerIcon.hidden = !main;
   headerSubtitle.hidden = !main;
   backButton.hidden = main;

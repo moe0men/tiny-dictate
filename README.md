@@ -74,17 +74,6 @@ TinyDictate живёт в системном трее. Нажмите горяч
 </p>
 <p align="center"><sub>Тишина до остановки и автозапуск с Windows</sub></p>
 
-### Оверлей
-
-<p align="center">
-  <img src="docs/screenshots/overlay-text.png" width="360" alt="Оверлей: режим «Текст»">
-  &nbsp;
-  <img src="docs/screenshots/overlay-both.png" width="408" alt="Оверлей: режим «Индикатор + текст»">
-  &nbsp;
-  <img src="docs/screenshots/overlay-indicator.png" width="52" alt="Оверлей: режим «Индикатор»">
-</p>
-<p align="center"><sub>«Текст», «Индикатор + текст» и «Индикатор»</sub></p>
-
 ## Как это работает
 
 TinyDictate написан на Rust и работает в Tauri 2; интерфейс — Vanilla

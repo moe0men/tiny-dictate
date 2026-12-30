@@ -55,13 +55,13 @@ jobs:
         run: npm ci
 
       - name: Fetch and verify models
-        run: npm run fetch-models
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-models.ps1
 
       - name: Build NSIS installer
         run: npm run tauri build
 
       - name: Package portable distribution
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package-portable.ps1
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package-portable.ps1
 
       - name: List deliverables
         run: |

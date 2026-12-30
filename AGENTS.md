@@ -269,6 +269,10 @@ exe/моделей и обязательных файлов внутри арх�
 - Раннер `windows-latest`. Шаги: checkout, сверка версии тега с `package.json`,
   Node 22, установка/обновление Rust stable, `npm ci`, загрузка и проверка
   моделей, `npm run tauri build`, упаковка portable, загрузка artifacts.
+- В CI оба PowerShell-скрипта запускаются напрямую через `pwsh`. Не заменяйте
+  это на `npm run fetch-models` или вложенный `powershell.exe`: на раннере
+  Windows PowerShell 5.1 наследует PSModulePath от PowerShell 7 и теряет
+  командлеты вроде `Get-FileHash`. Локально обе версии PowerShell подходят.
 - `workflow_dispatch` создаёт два artifact на 14 дней и **не** создаёт Release.
   Имена artifact содержат номер запуска и попытки.
 - Любой тег `v*` запускает сборку и, если шаги успешны, создаёт GitHub Release

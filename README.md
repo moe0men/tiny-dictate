@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshots/dictation.gif" width="840" alt="TinyDictate записывает речь: в оверлее постепенно появляется текст">
+  <img src="docs/screenshots/dictation-demo.gif" width="840" alt="TinyDictate записывает речь: в оверлее постепенно появляется текст">
 </p>
 <p align="center">
   <sub>Демонстрация интерфейса: локальная диктовка — текст появляется по мере речи</sub>
@@ -120,7 +120,7 @@ TypeScript и Vite. Меню настроек и оверлей — два от�
 ## Перевод по голосовой команде
 
 <p align="center">
-  <img src="docs/screenshots/translation-live.gif" width="840" alt="Оверлей перевода: сверху оригинал, снизу перевод, оба обновляются во время речи">
+  <img src="docs/screenshots/translation-demo.gif" width="840" alt="Оверлей перевода: сверху оригинал, снизу перевод, оба обновляются во время речи">
 </p>
 <p align="center"><sub>Оригинал и перевод обновляются одновременно, пока вы говорите</sub></p>
 
@@ -228,7 +228,7 @@ TypeScript и Vite. Меню настроек и оверлей — два от�
 появляется «актуально» или «Обновиться».
 
 <p align="center">
-  <img src="docs/screenshots/update-check-demo.gif" width="720" alt="Проверка обновления: кнопка серая, надпись не меняется, справа циклически появляются точки, затем актуально">
+  <img src="docs/screenshots/update-check-card.gif" width="720" alt="Проверка обновления: кнопка серая, надпись не меняется, справа циклически появляются точки, затем актуально">
 </p>
 <p align="center"><sub>Проверка обновления: надпись не меняется, кнопка серая, справа — точки</sub></p>
 

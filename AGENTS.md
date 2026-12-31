@@ -655,10 +655,11 @@ GitHub Release. Если сборка упала, смотреть лог шаг
   кэша GitHub): 9 PNG (`main-menu`, `hotkey-settings`, `voice-settings`,
   `microphone-settings`, `overlay-settings`, `corner-settings`,
   `silence-settings` — 1–10 секунд, `translation-settings`,
-  `autostart-settings`), `dictation-demo.gif`, `translation-demo.gif`,
-  `update-check-card.gif`. У GIF прозрачные скруглённые углы (transparency-индекс
-  GIF), панель оверлея по яркости как в старом демо; `update-check-card.gif` —
-  скруглённая карточка.
+  `autostart-settings`), `dictation-animation.gif`,
+  `translation-animation.gif`, `update-check-animation.gif` (30 fps: 138/144/192
+  кадра, delta-кадры с disposal=1, прозрачный отступ вокруг скруглённой
+  карточки, transparency-индекс GIF; перевод использует режим `both` с
+  пульсирующим индикатором микрофона).
   Точка «Запись» красная (палитра GIF резервирует красные оттенки). Это рендеры
   собранного фронтенда в headless Chromium с mock Tauri и тестовыми данными,
   не снимки реальной диктовки и не записи релиза. README дополнен разделами о

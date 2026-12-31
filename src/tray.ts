@@ -49,8 +49,6 @@ interface Settings {
   silence_timeout_secs: number;
   glass_transparency: number;
   translation_enabled: boolean;
-  translate_to_english_phrase: string;
-  translate_to_russian_phrase: string;
 }
 
 interface AppStatus {
@@ -148,10 +146,6 @@ const updateSummary = byId<HTMLSpanElement>("update-summary");
 const updateProgress = byId<HTMLDivElement>("update-progress");
 const updateProgressFill = byId<HTMLSpanElement>("update-progress-fill");
 const updateNote = byId<HTMLParagraphElement>("update-note");
-const translationForm = byId<HTMLFormElement>("translation-form");
-const translationToEnglish = byId<HTMLInputElement>("translation-to-english");
-const translationToRussian = byId<HTMLInputElement>("translation-to-russian");
-const translationHint = byId<HTMLParagraphElement>("translation-hint");
 
 const viewRoots: Record<View, HTMLElement> = {
   main: byId<HTMLElement>("view-main"),
@@ -172,7 +166,6 @@ let activeView: View = "main";
 let savingSettings = false;
 let updateState: UpdateState | null = null;
 let autostartEnabled = false;
-let translationDraftDirty = false;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -282,30 +275,6 @@ function setHotkeyHint(message: string | null, tone: "error" | null = null): voi
   } else {
     delete hotkeyHint.dataset.tone;
   }
-}
-
-function setTranslationHint(
-  message: string | null,
-  tone: "error" | null = null,
-): void {
-  translationHint.textContent = message ?? "";
-  if (tone === "error") {
-    translationHint.dataset.tone = "error";
-  } else {
-    delete translationHint.dataset.tone;
-  }
-}
-
-function normalizePhrase(value: string): string {
-  return value.trim().split(/\s+/).filter(Boolean).join(" ");
-}
-
-function syncTranslationInputs(force = false): void {
-  if (!settings || (!force && translationDraftDirty)) {
-    return;
-  }
-  translationToEnglish.value = settings.translate_to_english_phrase;
-  translationToRussian.value = settings.translate_to_russian_phrase;
 }
 
 function renderHotkeyDisplay(value: string): void {
@@ -447,7 +416,6 @@ function applySettings(next: Settings): void {
   glassSlider.setAttribute("aria-valuetext", `${next.glass_transparency}%`);
   glassValue.textContent = `${next.glass_transparency}%`;
   renderHotkeyDisplay(next.hotkey);
-  syncTranslationInputs();
   updateSelectedOptions();
 }
 
@@ -471,10 +439,6 @@ function focusCurrentView(): void {
   }
   if (activeView === "hotkey") {
     backButton.focus({ preventScroll: true });
-    return;
-  }
-  if (activeView === "translation") {
-    translationToEnglish.focus({ preventScroll: true });
     return;
   }
   const options = Array.from(
@@ -509,13 +473,6 @@ function navigate(view: View, focus = false): void {
     renderHotkeyDisplay(settings?.hotkey ?? "");
   } else {
     setHotkeyHint(null);
-  }
-  if (view === "translation") {
-    translationDraftDirty = false;
-    syncTranslationInputs(true);
-    setTranslationHint(null);
-  } else {
-    setTranslationHint(null);
   }
   menuContent.scrollTop = 0;
   setLocalError(null);
@@ -562,6 +519,8 @@ function patchFromOption(option: HTMLButtonElement): Partial<Settings> | null {
       return { corner: value as Corner };
     case "silence":
       return { silence_timeout_secs: Number(value) };
+    case "translation_enabled":
+      return { translation_enabled: value === "true" };
     default:
       return null;
   }
@@ -569,20 +528,6 @@ function patchFromOption(option: HTMLButtonElement): Partial<Settings> | null {
 
 async function chooseOption(option: HTMLButtonElement): Promise<void> {
   if (!settings || savingSettings) {
-    return;
-  }
-  if (option.dataset.setting === "translation_enabled") {
-    const enabled = option.dataset.value === "true";
-    setLocalError(null);
-    const error = await saveSettings({
-      ...settings,
-      translation_enabled: enabled,
-    });
-    if (error) {
-      setTranslationHint(error, "error");
-    } else {
-      setTranslationHint(null);
-    }
     return;
   }
   if (option.dataset.setting === "autostart") {
@@ -624,45 +569,6 @@ async function chooseOption(option: HTMLButtonElement): Promise<void> {
     return;
   }
   navigate("main");
-}
-
-async function submitTranslationPhrases(
-  event: SubmitEvent,
-): Promise<void> {
-  event.preventDefault();
-  if (!settings || savingSettings) {
-    return;
-  }
-  const toEnglish = normalizePhrase(translationToEnglish.value);
-  const toRussian = normalizePhrase(translationToRussian.value);
-  translationToEnglish.value = toEnglish;
-  translationToRussian.value = toRussian;
-  if (!toEnglish || !toRussian) {
-    setTranslationHint("Фраза не может быть пустой.", "error");
-    return;
-  }
-
-  const next = {
-    ...settings,
-    translate_to_english_phrase: toEnglish,
-    translate_to_russian_phrase: toRussian,
-  };
-  setLocalError(null);
-  setTranslationHint(null);
-  if (JSON.stringify(next) === JSON.stringify(settings)) {
-    translationDraftDirty = false;
-    setTranslationHint("Сохранено");
-    return;
-  }
-
-  const error = await saveSettings(next);
-  if (error) {
-    setTranslationHint(error, "error");
-    return;
-  }
-  translationDraftDirty = false;
-  syncTranslationInputs(true);
-  setTranslationHint("Сохранено");
 }
 
 function hotkeyFromEvent(event: KeyboardEvent): HotkeyCapture {
@@ -863,20 +769,13 @@ menuContent.addEventListener("click", (event) => {
   }
 });
 
-translationToEnglish.addEventListener("input", () => {
-  translationDraftDirty = true;
-  setTranslationHint(null);
-});
-
-translationToRussian.addEventListener("input", () => {
-  translationDraftDirty = true;
-  setTranslationHint(null);
-});
-
-translationForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  void submitTranslationPhrases(event);
-});
+window.addEventListener(
+  "contextmenu",
+  (event) => {
+    event.preventDefault();
+  },
+  true,
+);
 
 window.addEventListener(
   "keydown",

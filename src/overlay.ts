@@ -21,8 +21,6 @@ interface Settings {
   silence_timeout_secs: number;
   glass_transparency: number;
   translation_enabled: boolean;
-  translate_to_english_phrase: string;
-  translate_to_russian_phrase: string;
 }
 
 interface AppStatus {
@@ -35,6 +33,12 @@ interface AppStatus {
 interface TextUpdate {
   committed: string;
   partial: string;
+  translation?: TranslationUpdate | null;
+}
+
+interface TranslationUpdate {
+  source: string;
+  translated: string;
 }
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -50,11 +54,38 @@ const committedEl = byId<HTMLSpanElement>("committed");
 const partialEl = byId<HTMLSpanElement>("partial");
 const transcriptTextEl = byId<HTMLParagraphElement>("transcript-text");
 const transcriptEmptyEl = byId<HTMLParagraphElement>("transcript-empty");
+const translationPanelEl = byId<HTMLElement>("translation-panel");
+const translationSourceEl = byId<HTMLParagraphElement>("translation-source");
+const translationSourceEmptyEl = byId<HTMLParagraphElement>("translation-source-empty");
+const translationTargetEl = byId<HTMLParagraphElement>("translation-target");
+const translationTargetEmptyEl = byId<HTMLParagraphElement>("translation-target-empty");
 
 let currentPhase: Phase = "idle";
 let text: TextUpdate = { committed: "", partial: "" };
 
 function renderText(): void {
+  const translation = text.translation;
+  const inTranslation = translation != null;
+  root.dataset.translation = String(inTranslation);
+  translationPanelEl.hidden = !inTranslation;
+  if (translation) {
+    const source = translation.source;
+    const translated = translation.translated;
+    translationSourceEl.textContent = source;
+    translationSourceEl.hidden = source.length === 0;
+    translationSourceEmptyEl.hidden = source.length > 0;
+    translationTargetEl.textContent = translated;
+    translationTargetEl.hidden = translated.length === 0;
+    translationTargetEmptyEl.hidden = translated.length > 0;
+    if (source.length > 0) {
+      translationSourceEl.scrollTop = translationSourceEl.scrollHeight;
+    }
+    if (translated.length > 0) {
+      translationTargetEl.scrollTop = translationTargetEl.scrollHeight;
+    }
+    return;
+  }
+
   committedEl.textContent = text.committed;
   partialEl.textContent = text.partial;
   const hasText = text.committed.length > 0 || text.partial.length > 0;

@@ -13,14 +13,18 @@ use tinyasr::{Event, Models, Session};
 use crate::audio::{self, StreamResampler};
 use crate::inject::{self, SyncOutcome, Typist};
 use crate::overlay;
-use crate::state::{AppShared, Phase, TextUpdate, emit_text, lock, set_status};
-use crate::text::Transcript;
+use crate::state::{AppShared, Phase, TextUpdate, TranslationUpdate, emit_text, lock, set_status};
+use crate::text::{Fragment, Transcript};
 use crate::translation::{
-    self, TranslationConfig, TranslationEngine, TranslationOutcome, TranslationPaths,
+    self, LiveTranslationHandle, Target, TranslationEngine, TranslationOutcome, TranslationPaths,
+    TriggerHit,
 };
 
 const MAX_THREADS: usize = 4;
 const WORKER_POLL: Duration = Duration::from_millis(12);
+const LIVE_TRANSLATION_INTERVAL: Duration = Duration::from_millis(250);
+const FINAL_TRANSLATION_TIMEOUT: Duration = Duration::from_secs(120);
+const SAMPLE_RATE: usize = 16_000;
 const LID_FIRST_SAMPLES: usize = 16_000;
 const LID_RETRY_SAMPLES: usize = 8_000;
 const LID_ENGLISH_CONFIDENCE: f32 = 0.35;
@@ -35,7 +39,7 @@ pub enum WorkerCmd {
     Start {
         microphone: Option<String>,
         silence_timeout_secs: u64,
-        translation: Option<TranslationConfig>,
+        translation_enabled: bool,
     },
     Stop,
 }
@@ -137,6 +141,18 @@ fn worker_main(shared: Arc<AppShared>, receiver: Receiver<WorkerCmd>, paths: Mod
         .translation
         .clone()
         .map(|translation_paths| TranslationEngine::new(translation_paths, threads));
+    let mut live_translator = match paths.translation.clone() {
+        Some(translation_paths) => {
+            match translation::spawn_live_translator(translation_paths, threads) {
+                Ok(handle) => Some(handle),
+                Err(error) => {
+                    eprintln!("translation: {error}");
+                    None
+                }
+            }
+        }
+        None => None,
+    };
     set_status(&shared, Phase::Idle, None, false);
 
     loop {
@@ -144,7 +160,7 @@ fn worker_main(shared: Arc<AppShared>, receiver: Receiver<WorkerCmd>, paths: Mod
             Ok(WorkerCmd::Start {
                 microphone,
                 silence_timeout_secs,
-                translation,
+                translation_enabled,
             }) => record_session(
                 &shared,
                 &models,
@@ -153,8 +169,9 @@ fn worker_main(shared: Arc<AppShared>, receiver: Receiver<WorkerCmd>, paths: Mod
                 RecordingSetup {
                     microphone: microphone.as_deref(),
                     silence_timeout_secs,
-                    translation: translation.as_ref(),
+                    translation_enabled,
                     translation_engine: &mut translation_engine,
+                    live_translator: &mut live_translator,
                 },
             ),
             Ok(WorkerCmd::Stop) => {}
@@ -206,6 +223,7 @@ struct LiveSession<'a> {
     last_activity: Instant,
     typist: Option<Typist>,
     live_typing: bool,
+    translation_mode: Option<Target>,
 }
 
 impl<'a> LiveSession<'a> {
@@ -218,12 +236,15 @@ impl<'a> LiveSession<'a> {
             last_activity: Instant::now(),
             typist,
             live_typing,
+            translation_mode: None,
         }
     }
 
-    fn apply_events(&mut self, shared: &AppShared, events: Vec<Event>) {
+    /// Applies ASR events. Returns the full source text when translation mode
+    /// is active; in normal mode it emits the text and types it itself.
+    fn apply_events(&mut self, shared: &AppShared, events: Vec<Event>) -> Option<String> {
         if events.is_empty() {
-            return;
+            return None;
         }
         for event in events {
             self.transcript.apply(event);
@@ -232,21 +253,30 @@ impl<'a> LiveSession<'a> {
         let rendered = self.transcript.render();
         let full = rendered.full();
         if full == self.last_full {
-            return;
+            return None;
         }
         self.last_full = full.clone();
         self.last_activity = Instant::now();
+
+        if self.translation_mode.is_some() {
+            return Some(full);
+        }
 
         emit_text(
             shared,
             TextUpdate {
                 committed: rendered.committed,
                 partial: rendered.partial,
+                translation: None,
             },
         );
+        self.sync_output(shared, &full);
+        None
+    }
 
+    fn sync_output(&mut self, shared: &AppShared, text: &str) {
         let lost = match self.typist.as_mut() {
-            Some(current) => current.sync(&full) == SyncOutcome::Lost,
+            Some(current) => current.sync(text) == SyncOutcome::Lost,
             None => false,
         };
         if lost {
@@ -271,15 +301,7 @@ impl<'a> LiveSession<'a> {
         self.transcript = Transcript::default();
         self.last_full.clear();
         emit_text(shared, TextUpdate::default());
-
-        let lost = match self.typist.as_mut() {
-            Some(current) => current.sync("") == SyncOutcome::Lost,
-            None => false,
-        };
-        if lost {
-            self.typist = None;
-            self.mark_typing_lost(shared);
-        }
+        self.sync_output(shared, "");
     }
 
     fn switch_language(
@@ -293,16 +315,194 @@ impl<'a> LiveSession<'a> {
         self.reset_output(shared);
         self.session = new_session;
         self.last_activity = Instant::now();
-        self.apply_events(shared, events);
+        let _ = self.apply_events(shared, events);
         Ok(())
     }
+}
+
+struct LiveTranslation {
+    target: Target,
+    source: String,
+    translated: String,
+    revision: u64,
+    last_requested_source: String,
+    last_request_time: Option<Instant>,
+    last_emitted: Option<(String, String)>,
+    error: Option<String>,
+    done: bool,
+}
+
+impl LiveTranslation {
+    fn new(target: Target) -> Self {
+        Self {
+            target,
+            source: String::new(),
+            translated: String::new(),
+            revision: 0,
+            last_requested_source: String::new(),
+            last_request_time: None,
+            last_emitted: None,
+            error: None,
+            done: false,
+        }
+    }
+}
+
+fn emit_translation(shared: &AppShared, state: &mut LiveTranslation) {
+    let key = (state.source.clone(), state.translated.clone());
+    if state.last_emitted.as_ref() == Some(&key) {
+        return;
+    }
+    emit_text(
+        shared,
+        TextUpdate {
+            committed: String::new(),
+            partial: String::new(),
+            translation: Some(TranslationUpdate {
+                source: state.source.clone(),
+                translated: state.translated.clone(),
+            }),
+        },
+    );
+    state.last_emitted = Some(key);
+}
+
+fn request_live_translation(
+    handle: &mut Option<LiveTranslationHandle>,
+    state: &mut LiveTranslation,
+    force: bool,
+    final_pass: bool,
+) -> bool {
+    if state.source.trim().is_empty() {
+        return false;
+    }
+    if !force && state.source == state.last_requested_source {
+        return false;
+    }
+    if !force
+        && state
+            .last_request_time
+            .is_some_and(|time| time.elapsed() < LIVE_TRANSLATION_INTERVAL)
+    {
+        return false;
+    }
+    let Some(handle) = handle.as_mut() else {
+        return false;
+    };
+    state.revision = handle.request(state.target, &state.source, final_pass);
+    state.last_requested_source = state.source.clone();
+    state.last_request_time = Some(Instant::now());
+    state.done = false;
+    true
+}
+
+fn apply_live_result(
+    shared: &AppShared,
+    state: &mut LiveTranslation,
+    result: translation::LiveResult,
+) -> bool {
+    if result.revision != state.revision {
+        return false;
+    }
+    if let Some(error) = result.error {
+        if state.error.is_none() {
+            state.error = Some(error);
+        }
+        state.done = result.done;
+        return false;
+    }
+    let translated = result.text.trim().to_owned();
+    let changed = translated != state.translated;
+    state.translated = translated;
+    if result.done {
+        state.done = true;
+    }
+    if changed {
+        emit_translation(shared, state);
+    }
+    changed
+}
+
+fn poll_live_results(
+    shared: &AppShared,
+    live: &mut LiveSession<'_>,
+    state: &mut LiveTranslation,
+    handle: &Option<LiveTranslationHandle>,
+) {
+    let mut changed = false;
+    while let Some(result) = handle.as_ref().and_then(LiveTranslationHandle::try_recv) {
+        changed |= apply_live_result(shared, state, result);
+    }
+    if changed {
+        live.sync_output(shared, &state.translated);
+    }
+}
+
+fn wait_for_final_translation(
+    shared: &AppShared,
+    state: &mut LiveTranslation,
+    handle: &Option<LiveTranslationHandle>,
+) {
+    let deadline = Instant::now() + FINAL_TRANSLATION_TIMEOUT;
+    while !state.done && state.error.is_none() {
+        if Instant::now() >= deadline {
+            state.error = Some("перевод не завершился вовремя".to_owned());
+            break;
+        }
+        let Some(handle) = handle.as_ref() else {
+            state.error = Some("поток перевода недоступен".to_owned());
+            break;
+        };
+        match handle.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => {
+                let _ = apply_live_result(shared, state, result);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                state.error = Some("поток перевода недоступен".to_owned());
+                break;
+            }
+        }
+    }
+}
+
+fn activate_live_translation<'a>(
+    shared: &AppShared,
+    models: &'a Models,
+    live: &mut LiveSession<'a>,
+    translation_audio: &[f32],
+    hit: TriggerHit,
+) -> Result<LiveTranslation, String> {
+    let source_language = hit.target.source();
+    let start = ((hit.content_start.max(0.0) * SAMPLE_RATE as f32).round() as usize)
+        .min(translation_audio.len());
+    let prefix = &translation_audio[start..];
+    let (new_session, events) = open_session(models, source_language, prefix)?;
+
+    live.reset_output(shared);
+    live.session = new_session;
+    live.translation_mode = Some(hit.target);
+    live.last_activity = Instant::now();
+
+    let mut state = LiveTranslation::new(hit.target);
+    let overlay_settings = lock(&shared.settings).clone();
+    if let Err(error) = overlay::set_translation_layout(&shared.app, &overlay_settings, true) {
+        eprintln!("overlay: {error}");
+    }
+    emit_translation(shared, &mut state);
+    if let Some(source) = live.apply_events(shared, events) {
+        state.source = source;
+        emit_translation(shared, &mut state);
+    }
+    Ok(state)
 }
 
 struct RecordingSetup<'a> {
     microphone: Option<&'a str>,
     silence_timeout_secs: u64,
-    translation: Option<&'a TranslationConfig>,
+    translation_enabled: bool,
     translation_engine: &'a mut Option<TranslationEngine>,
+    live_translator: &'a mut Option<LiveTranslationHandle>,
 }
 
 fn record_session(
@@ -315,8 +515,9 @@ fn record_session(
     let RecordingSetup {
         microphone,
         silence_timeout_secs,
-        translation: translation_config,
+        translation_enabled,
         translation_engine,
+        live_translator,
     } = setup;
     let (audio_tx, audio_rx) = mpsc::channel::<Vec<f32>>();
     let capture = match audio::start_capture(audio_tx, microphone) {
@@ -335,8 +536,8 @@ fn record_session(
         }
     };
 
-    // Start streaming immediately with Russian, as the DSH plugin does with its
-    // configured language. English switches the session once tinylid is sure.
+    // Start streaming immediately with Russian. English switches the session
+    // once tinylid is sure; a translation command switches it explicitly.
     let (session, initial_events) = match open_session(models, INITIAL_LANGUAGE, &[]) {
         Ok(created) => created,
         Err(error) => {
@@ -347,13 +548,14 @@ fn record_session(
     };
     let mut live = LiveSession::new(session, Typist::start());
     set_status(shared, Phase::Recording, None, live.live_typing);
-    live.apply_events(shared, initial_events);
+    let _ = live.apply_events(shared, initial_events);
 
     let timeout = Duration::from_secs(silence_timeout_secs.clamp(5, 10));
     let mut next_lid_check = LID_FIRST_SAMPLES;
     let mut lid_buffer = Vec::<f32>::new();
     let mut lid_done = false;
     let mut translation_audio = Vec::<f32>::new();
+    let mut live_translation: Option<LiveTranslation> = None;
 
     'recording: loop {
         let mut drained = 0_u32;
@@ -368,14 +570,53 @@ fn record_session(
                     if resampled.is_empty() {
                         continue;
                     }
-                    if translation_config.is_some() {
+                    if translation_enabled {
                         translation_audio.extend_from_slice(&resampled);
                     }
                     if !lid_done {
                         lid_buffer.extend_from_slice(&resampled);
                     }
                     let events = live.session.push(&resampled);
-                    live.apply_events(shared, events);
+                    let had_events = !events.is_empty();
+                    if let Some(source) = live.apply_events(shared, events)
+                        && let Some(state) = live_translation.as_mut()
+                    {
+                        state.source = source;
+                        emit_translation(shared, state);
+                    }
+
+                    if had_events && translation_enabled && live_translation.is_none() {
+                        let fragments: Vec<Fragment> =
+                            live.transcript.fragments().cloned().collect();
+                        let hit = translation::detect_live_trigger(&fragments);
+                        if let Some(hit) = hit {
+                            match activate_live_translation(
+                                shared,
+                                models,
+                                &mut live,
+                                &translation_audio,
+                                hit,
+                            ) {
+                                Ok(state) => {
+                                    live_translation = Some(state);
+                                    lid_done = true;
+                                    lid_buffer.clear();
+                                    if let Some(state) = live_translation.as_mut() {
+                                        let _ = request_live_translation(
+                                            live_translator,
+                                            state,
+                                            true,
+                                            false,
+                                        );
+                                    }
+                                }
+                                Err(error) => {
+                                    fail(shared, error);
+                                    return;
+                                }
+                            }
+                        }
+                    }
                 }
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
@@ -404,6 +645,11 @@ fn record_session(
             }
         }
 
+        if let Some(state) = live_translation.as_mut() {
+            poll_live_results(shared, &mut live, state, live_translator);
+            let _ = request_live_translation(live_translator, state, false, false);
+        }
+
         match receiver.recv_timeout(WORKER_POLL) {
             Ok(WorkerCmd::Stop) => break 'recording,
             Ok(WorkerCmd::Start { .. }) => {}
@@ -421,14 +667,19 @@ fn record_session(
 
     let tail = resampler.flush();
     if !tail.is_empty() {
-        if translation_config.is_some() {
+        if translation_enabled {
             translation_audio.extend_from_slice(&tail);
         }
         if !lid_done {
             lid_buffer.extend_from_slice(&tail);
         }
         let events = live.session.push(&tail);
-        live.apply_events(shared, events);
+        if let Some(source) = live.apply_events(shared, events)
+            && let Some(state) = live_translation.as_mut()
+        {
+            state.source = source;
+            emit_translation(shared, state);
+        }
     }
 
     // A short English phrase may end before tinylid reaches its switch threshold.
@@ -450,69 +701,102 @@ fn record_session(
     }
 
     let finish_events = live.session.finish();
-    live.apply_events(shared, finish_events);
-    live.transcript.finish();
-
-    let mut final_text = live.transcript.render().full();
-    emit_text(
-        shared,
-        TextUpdate {
-            committed: final_text.clone(),
-            partial: String::new(),
-        },
-    );
-    if let Some(typist) = live.typist.as_mut() {
-        let _ = typist.sync(&final_text);
+    if let Some(source) = live.apply_events(shared, finish_events)
+        && let Some(state) = live_translation.as_mut()
+    {
+        state.source = source;
+        emit_translation(shared, state);
     }
+    live.transcript.finish();
 
     let mut translated_output = false;
     let mut translation_error = None;
-    if let Some(config) = translation_config
-        && !translation_audio.is_empty()
-    {
-        let result = translation::translate_recording(
-            models,
-            translation_engine.as_mut(),
-            config,
-            &translation_audio,
-            || {
-                emit_text(
-                    shared,
-                    TextUpdate {
-                        committed: "Перевожу…".to_owned(),
-                        partial: String::new(),
-                    },
-                );
+
+    let final_text = if let Some(state) = live_translation.as_mut() {
+        let source = live.transcript.render().full();
+        state.source = source.clone();
+        emit_translation(shared, state);
+        if source.trim().is_empty() {
+            String::new()
+        } else if let Some(error) = state.error.clone() {
+            translation_error = Some(format!("Не удалось перевести текст: {error}"));
+            live.sync_output(shared, &source);
+            source
+        } else if request_live_translation(live_translator, state, true, true) {
+            wait_for_final_translation(shared, state, live_translator);
+            if let Some(error) = state.error.clone() {
+                translation_error = Some(format!("Не удалось перевести текст: {error}"));
+                live.sync_output(shared, &source);
+                source
+            } else {
+                translated_output = true;
+                let translated = state.translated.clone();
+                live.sync_output(shared, &translated);
+                translated
+            }
+        } else {
+            translation_error = Some(
+                "Не удалось перевести текст: модели перевода не найдены. Выполните npm run fetch-models перед сборкой."
+                    .to_owned(),
+            );
+            live.sync_output(shared, &source);
+            source
+        }
+    } else {
+        let mut final_text = live.transcript.render().full();
+        emit_text(
+            shared,
+            TextUpdate {
+                committed: final_text.clone(),
+                partial: String::new(),
+                translation: None,
             },
         );
-        match result {
-            Ok(TranslationOutcome::NotTriggered) => {}
-            Ok(TranslationOutcome::Translated(translated)) => {
-                final_text = translated;
-                translated_output = true;
-                emit_text(
-                    shared,
-                    TextUpdate {
-                        committed: final_text.clone(),
-                        partial: String::new(),
-                    },
-                );
-                if let Some(typist) = live.typist.as_mut() {
-                    let _ = typist.sync(&final_text);
+        live.sync_output(shared, &final_text);
+
+        if translation_enabled && !translation_audio.is_empty() {
+            let result = translation::translate_recording(
+                models,
+                translation_engine.as_mut(),
+                &translation_audio,
+                || {
+                    emit_text(
+                        shared,
+                        TextUpdate {
+                            committed: "Перевожу…".to_owned(),
+                            partial: String::new(),
+                            translation: None,
+                        },
+                    );
+                },
+            );
+            match result {
+                Ok(TranslationOutcome::NotTriggered) => {}
+                Ok(TranslationOutcome::Translated(translated)) => {
+                    final_text = translated;
+                    translated_output = true;
+                    emit_text(
+                        shared,
+                        TextUpdate {
+                            committed: final_text.clone(),
+                            partial: String::new(),
+                            translation: None,
+                        },
+                    );
+                    live.sync_output(shared, &final_text);
                 }
-            }
-            Ok(TranslationOutcome::Empty) => {
-                final_text.clear();
-                emit_text(shared, TextUpdate::default());
-                if let Some(typist) = live.typist.as_mut() {
-                    let _ = typist.sync("");
+                Ok(TranslationOutcome::Empty) => {
+                    final_text.clear();
+                    emit_text(shared, TextUpdate::default());
+                    live.sync_output(shared, "");
                 }
-            }
-            Err(error) => {
-                translation_error = Some(format!("Не удалось перевести текст: {error}"));
+                Err(error) => {
+                    translation_error = Some(format!("Не удалось перевести текст: {error}"));
+                }
             }
         }
-    }
+        final_text
+    };
     drop(translation_audio);
 
     let outcome = if final_text.is_empty() {

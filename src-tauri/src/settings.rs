@@ -13,8 +13,6 @@ const MIN_SILENCE_SECS: u64 = 5;
 const MAX_SILENCE_SECS: u64 = 10;
 const MAX_GLASS_TRANSPARENCY: u8 = 80;
 const DEFAULT_GLASS_TRANSPARENCY: u8 = 45;
-pub const DEFAULT_TRANSLATE_TO_ENGLISH_PHRASE: &str = "перевести на английский";
-pub const DEFAULT_TRANSLATE_TO_RUSSIAN_PHRASE: &str = "перевести на русский";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -50,8 +48,6 @@ pub struct Settings {
     /// Translation is opt-in. When off, the trigger phrases are ignored and no
     /// translation pass or model loading happens.
     pub translation_enabled: bool,
-    pub translate_to_english_phrase: String,
-    pub translate_to_russian_phrase: String,
 }
 
 impl Default for Settings {
@@ -64,8 +60,6 @@ impl Default for Settings {
             silence_timeout_secs: 5,
             glass_transparency: DEFAULT_GLASS_TRANSPARENCY,
             translation_enabled: false,
-            translate_to_english_phrase: DEFAULT_TRANSLATE_TO_ENGLISH_PHRASE.to_owned(),
-            translate_to_russian_phrase: DEFAULT_TRANSLATE_TO_RUSSIAN_PHRASE.to_owned(),
         }
     }
 }
@@ -87,21 +81,6 @@ impl Settings {
             .silence_timeout_secs
             .clamp(MIN_SILENCE_SECS, MAX_SILENCE_SECS);
         self.glass_transparency = self.glass_transparency.min(MAX_GLASS_TRANSPARENCY);
-        self.translate_to_english_phrase = crate::translation::sanitize_phrase(
-            &self.translate_to_english_phrase,
-            DEFAULT_TRANSLATE_TO_ENGLISH_PHRASE,
-        );
-        self.translate_to_russian_phrase = crate::translation::sanitize_phrase(
-            &self.translate_to_russian_phrase,
-            DEFAULT_TRANSLATE_TO_RUSSIAN_PHRASE,
-        );
-        if crate::translation::phrases_equivalent(
-            &self.translate_to_english_phrase,
-            &self.translate_to_russian_phrase,
-        ) {
-            self.translate_to_english_phrase = DEFAULT_TRANSLATE_TO_ENGLISH_PHRASE.to_owned();
-            self.translate_to_russian_phrase = DEFAULT_TRANSLATE_TO_RUSSIAN_PHRASE.to_owned();
-        }
         self
     }
 
@@ -158,8 +137,6 @@ mod tests {
             silence_timeout_secs: 42,
             glass_transparency: 200,
             translation_enabled: true,
-            translate_to_english_phrase: " translate   to English! ".to_owned(),
-            translate_to_russian_phrase: "translate to russian".to_owned(),
         }
         .normalized();
 
@@ -170,11 +147,6 @@ mod tests {
         assert_eq!(settings.silence_timeout_secs, 10);
         assert_eq!(settings.glass_transparency, MAX_GLASS_TRANSPARENCY);
         assert!(settings.translation_enabled);
-        assert_eq!(
-            settings.translate_to_english_phrase,
-            "translate to English!"
-        );
-        assert_eq!(settings.translate_to_russian_phrase, "translate to russian");
     }
 
     #[test]
@@ -197,14 +169,6 @@ mod tests {
         assert_eq!(settings.silence_timeout_secs, 5);
         assert_eq!(settings.glass_transparency, DEFAULT_GLASS_TRANSPARENCY);
         assert!(!settings.translation_enabled);
-        assert_eq!(
-            settings.translate_to_english_phrase,
-            DEFAULT_TRANSLATE_TO_ENGLISH_PHRASE
-        );
-        assert_eq!(
-            settings.translate_to_russian_phrase,
-            DEFAULT_TRANSLATE_TO_RUSSIAN_PHRASE
-        );
     }
 
     #[test]
@@ -215,14 +179,6 @@ mod tests {
         assert_eq!(settings.hotkey, DEFAULT_HOTKEY);
         assert_eq!(settings.overlay, OverlayMode::Captions);
         assert!(!settings.translation_enabled);
-        assert_eq!(
-            settings.translate_to_english_phrase,
-            DEFAULT_TRANSLATE_TO_ENGLISH_PHRASE
-        );
-        assert_eq!(
-            settings.translate_to_russian_phrase,
-            DEFAULT_TRANSLATE_TO_RUSSIAN_PHRASE
-        );
     }
 
     #[test]
@@ -239,8 +195,6 @@ mod tests {
             silence_timeout_secs: 9,
             glass_transparency: 60,
             translation_enabled: true,
-            translate_to_english_phrase: "say in English".to_owned(),
-            translate_to_russian_phrase: "say in Russian".to_owned(),
         };
 
         settings.save(&dir)?;

@@ -231,10 +231,6 @@ fn get_status(shared: State<'_, Arc<AppShared>>) -> AppStatus {
 #[tauri::command]
 fn set_settings(shared: State<'_, Arc<AppShared>>, settings: Settings) -> Result<Settings, String> {
     let _edit = lock(&shared.settings_edit);
-    translation::validate_phrases(
-        &settings.translate_to_english_phrase,
-        &settings.translate_to_russian_phrase,
-    )?;
     let new_spec = HotkeySpec::parse(&settings.hotkey)?;
     let normalized = settings.normalized();
     let previous = lock(&shared.settings).clone();

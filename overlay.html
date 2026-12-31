@@ -28,6 +28,20 @@
         <p class="transcript-text" id="transcript-text" hidden><span id="committed"></span><span id="partial" class="partial"></span></p>
         <p class="transcript-empty" id="transcript-empty">Слушаю…</p>
       </section>
+
+      <section class="translation-panel" id="translation-panel" aria-label="Перевод" hidden>
+        <div class="translation-side">
+          <span class="translation-label">Оригинал</span>
+          <p class="translation-source" id="translation-source" hidden></p>
+          <p class="translation-empty" id="translation-source-empty">Слушаю…</p>
+        </div>
+        <div class="translation-divider" aria-hidden="true"></div>
+        <div class="translation-side">
+          <span class="translation-label">Перевод</span>
+          <p class="translation-target" id="translation-target" hidden></p>
+          <p class="translation-empty" id="translation-target-empty">Перевод появится здесь</p>
+        </div>
+      </section>
     </main>
 
     <script type="module" src="/src/overlay.ts"></script>

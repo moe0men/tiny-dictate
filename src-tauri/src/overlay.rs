@@ -22,11 +22,13 @@ fn overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         .ok_or_else(|| "окно оверлея не найдено".to_owned())
 }
 
-fn dimensions(mode: OverlayMode) -> (f64, f64) {
-    match mode {
-        OverlayMode::Indicator => (80.0, 80.0),
-        OverlayMode::Captions => (420.0, 152.0),
-        OverlayMode::Both => (476.0, 152.0),
+fn dimensions(mode: OverlayMode, translation: bool) -> (f64, f64) {
+    match (mode, translation) {
+        (OverlayMode::Indicator, _) => (80.0, 80.0),
+        (OverlayMode::Captions, false) => (420.0, 152.0),
+        (OverlayMode::Both, false) => (476.0, 152.0),
+        (OverlayMode::Captions, true) => (480.0, 252.0),
+        (OverlayMode::Both, true) => (536.0, 252.0),
     }
 }
 
@@ -68,8 +70,26 @@ fn apply_no_activate(window: &WebviewWindow) -> Result<(), String> {
 ///
 /// Returns a message when the overlay window, monitor work area, or window geometry is unavailable.
 pub fn configure(app: &AppHandle, settings: &Settings) -> Result<(), String> {
+    configure_layout(app, settings, false)
+}
+
+/// Switches the overlay between the regular transcript size and the taller
+/// two-line translator layout while recording.
+///
+/// # Errors
+///
+/// Returns a message when the overlay cannot be resized or repositioned.
+pub fn set_translation_layout(
+    app: &AppHandle,
+    settings: &Settings,
+    active: bool,
+) -> Result<(), String> {
+    configure_layout(app, settings, active)
+}
+
+fn configure_layout(app: &AppHandle, settings: &Settings, translation: bool) -> Result<(), String> {
     let window = overlay_window(app)?;
-    let (width, height) = dimensions(settings.overlay);
+    let (width, height) = dimensions(settings.overlay, translation);
     window
         .set_size(LogicalSize::new(width, height))
         .map_err(|error| format!("не удалось изменить размер оверлея: {error}"))?;

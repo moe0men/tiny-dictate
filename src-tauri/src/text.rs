@@ -2,10 +2,12 @@
 
 use tinyasr::{Event, Word};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Fragment {
     pub text: String,
     pub join: bool,
+    pub start: f32,
+    pub end: f32,
 }
 
 impl From<Word> for Fragment {
@@ -13,6 +15,8 @@ impl From<Word> for Fragment {
         Self {
             text: word.text,
             join: word.join,
+            start: word.start,
+            end: word.end,
         }
     }
 }
@@ -86,6 +90,11 @@ impl Transcript {
     /// The streaming pass is over: only final words remain.
     pub fn finish(&mut self) {
         self.partial.clear();
+    }
+
+    /// Words in spoken order: committed text followed by the current draft.
+    pub fn fragments(&self) -> impl Iterator<Item = &Fragment> {
+        self.committed.iter().chain(&self.partial)
     }
 }
 

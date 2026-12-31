@@ -56,6 +56,16 @@ impl AppStatus {
 pub struct TextUpdate {
     pub committed: String,
     pub partial: String,
+    /// Present while live translation mode shows the source above and the
+    /// translated text below.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub translation: Option<TranslationUpdate>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct TranslationUpdate {
+    pub source: String,
+    pub translated: String,
 }
 
 pub struct AppShared {

@@ -5,7 +5,6 @@ use std::sync::Arc;
 use crate::dictation::WorkerCmd;
 use crate::overlay;
 use crate::state::{AppShared, Phase, TextUpdate, emit_text, lock, set_status};
-use crate::translation::TranslationConfig;
 use crate::tray;
 
 /// Starts recording from idle, stops an active recording, and ignores presses while busy.
@@ -25,7 +24,6 @@ pub fn toggle(shared: &Arc<AppShared>) {
 
 fn start(shared: &Arc<AppShared>) -> Result<(), String> {
     let settings = lock(&shared.settings).clone();
-    let translation = TranslationConfig::from_settings(&settings);
     let phase = lock(&shared.status).phase;
     let worker = lock(&shared.worker_tx).clone().ok_or_else(|| {
         if phase == Phase::Loading {
@@ -43,7 +41,7 @@ fn start(shared: &Arc<AppShared>) -> Result<(), String> {
         .send(WorkerCmd::Start {
             microphone: settings.microphone.clone(),
             silence_timeout_secs: settings.silence_timeout_secs,
-            translation,
+            translation_enabled: settings.translation_enabled,
         })
         .map_err(|_| "обработчик распознавания недоступен".to_owned())
 }

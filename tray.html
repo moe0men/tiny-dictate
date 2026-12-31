@@ -400,44 +400,11 @@
               </button>
             </div>
 
-            <form id="translation-form" class="translation-form" novalidate>
-              <div class="text-field">
-                <label class="field-caption" for="translation-to-english">На английский</label>
-                <input
-                  id="translation-to-english"
-                  class="text-input"
-                  type="text"
-                  maxlength="80"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-              </div>
-              <div class="text-field">
-                <label class="field-caption" for="translation-to-russian">На русский</label>
-                <input
-                  id="translation-to-russian"
-                  class="text-input"
-                  type="text"
-                  maxlength="80"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-              </div>
-              <p class="menu-note">
-                Скажите фразу в начале диктовки, затем — текст. Перевод работает с русского на английский и с английского на русский.
-              </p>
-              <div class="translation-actions">
-                <button id="translation-save" class="primary-button" type="submit">
-                  Сохранить
-                </button>
-                <p
-                  id="translation-hint"
-                  class="menu-hint"
-                  role="status"
-                  aria-live="polite"
-                ></p>
-              </div>
-            </form>
+            <p class="menu-note translation-note">
+              Скажите в начале записи «перевести на английский», «переведи на английский»,
+              «перевести на русский» или «переведи на русский» — и говорите текст.
+              Оригинал и перевод будут появляться на оверлее одновременно.
+            </p>
           </div>
 
           <div class="view" id="view-autostart" hidden>

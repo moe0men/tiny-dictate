@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshots/recording.gif" width="840" alt="TinyDictate записывает речь: в оверлее постепенно появляется текст">
+  <img src="docs/screenshots/dictation.gif" width="840" alt="TinyDictate записывает речь: в оверлее постепенно появляется текст">
 </p>
 <p align="center">
   <sub>Демонстрация интерфейса: локальная диктовка — текст появляется по мере речи</sub>
@@ -62,35 +62,35 @@ TinyDictate живёт в системном трее. Нажмите горяч
 ## Как выглядит
 
 <p align="center">
-  <img src="docs/screenshots/settings-main.png" width="300" alt="Главное меню настроек TinyDictate">
+  <img src="docs/screenshots/main-menu.png" width="300" alt="Главное меню настроек TinyDictate">
 </p>
 <p align="center"><sub>Главное меню: все разделы и строка обновлений</sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/settings-voice.png" width="300" alt="Настройка активации по голосу">
+  <img src="docs/screenshots/voice-settings.png" width="300" alt="Настройка активации по голосу">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/settings-translation.png" width="300" alt="Настройка перевода">
+  <img src="docs/screenshots/translation-settings.png" width="300" alt="Настройка перевода">
 </p>
 <p align="center"><sub>Активация по голосу и перевод</sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/settings-hotkey.png" width="300" alt="Настройка горячей клавиши">
+  <img src="docs/screenshots/hotkey-settings.png" width="300" alt="Настройка горячей клавиши">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/settings-microphone.png" width="300" alt="Выбор микрофона">
+  <img src="docs/screenshots/microphone-settings.png" width="300" alt="Выбор микрофона">
 </p>
 <p align="center"><sub>Горячая клавиша и микрофон</sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/settings-overlay.png" width="300" alt="Вид оверлея и прозрачность стекла">
+  <img src="docs/screenshots/overlay-settings.png" width="300" alt="Вид оверлея и прозрачность стекла">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/settings-corner.png" width="300" alt="Угол экрана">
+  <img src="docs/screenshots/corner-settings.png" width="300" alt="Угол экрана">
 </p>
 <p align="center"><sub>Вид оверлея, прозрачность и угол экрана</sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/settings-silence.png" width="300" alt="Таймер тишины до остановки">
+  <img src="docs/screenshots/silence-settings.png" width="300" alt="Таймер тишины до остановки">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/settings-autostart.png" width="300" alt="Автозапуск с Windows">
+  <img src="docs/screenshots/autostart-settings.png" width="300" alt="Автозапуск с Windows">
 </p>
 <p align="center"><sub>Тишина до остановки и автозапуск с Windows</sub></p>
 
@@ -120,7 +120,7 @@ TypeScript и Vite. Меню настроек и оверлей — два от�
 ## Перевод по голосовой команде
 
 <p align="center">
-  <img src="docs/screenshots/translation.gif" width="840" alt="Оверлей перевода: сверху оригинал, снизу перевод, оба обновляются во время речи">
+  <img src="docs/screenshots/translation-live.gif" width="840" alt="Оверлей перевода: сверху оригинал, снизу перевод, оба обновляются во время речи">
 </p>
 <p align="center"><sub>Оригинал и перевод обновляются одновременно, пока вы говорите</sub></p>
 
@@ -228,7 +228,7 @@ TypeScript и Vite. Меню настроек и оверлей — два от�
 появляется «актуально» или «Обновиться».
 
 <p align="center">
-  <img src="docs/screenshots/update-check.gif" width="720" alt="Проверка обновления: кнопка серая, надпись не меняется, справа циклически появляются точки, затем актуально">
+  <img src="docs/screenshots/update-check-demo.gif" width="720" alt="Проверка обновления: кнопка серая, надпись не меняется, справа циклически появляются точки, затем актуально">
 </p>
 <p align="center"><sub>Проверка обновления: надпись не меняется, кнопка серая, справа — точки</sub></p>
 

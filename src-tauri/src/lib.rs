@@ -11,6 +11,7 @@ mod portable;
 mod settings;
 mod state;
 mod text;
+mod translation;
 mod tray;
 mod update;
 mod windows;
@@ -171,6 +172,20 @@ fn model_paths(app: &AppHandle) -> Result<ModelPaths, String> {
     const ASR: &str = "models/en-ru-uk.tzf";
     const VAD: &str = "models/silero_vad.onnx";
     const LID: &str = "models/tinylid.bin";
+    const TRANSLATION: &str = "models/translation";
+
+    let dev_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("models");
+    let resource_translation = app
+        .path()
+        .resolve(TRANSLATION, BaseDirectory::Resource)
+        .ok()
+        .map(|dir| translation::TranslationPaths::from_dir(&dir))
+        .filter(translation::TranslationPaths::all_exist);
+    let dev_translation = translation::TranslationPaths::from_dir(&dev_dir.join("translation"));
+    let translation =
+        resource_translation.or_else(|| dev_translation.all_exist().then_some(dev_translation));
 
     if let (Ok(asr), Ok(vad), Ok(lid)) = (
         app.path().resolve(ASR, BaseDirectory::Resource),
@@ -180,17 +195,24 @@ fn model_paths(app: &AppHandle) -> Result<ModelPaths, String> {
         && vad.is_file()
         && lid.is_file()
     {
-        return Ok(ModelPaths { asr, vad, lid });
+        return Ok(ModelPaths {
+            asr,
+            vad,
+            lid,
+            translation,
+        });
     }
 
-    let dev_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("resources")
-        .join("models");
     let asr = dev_dir.join("en-ru-uk.tzf");
     let vad = dev_dir.join("silero_vad.onnx");
     let lid = dev_dir.join("tinylid.bin");
     if asr.is_file() && vad.is_file() && lid.is_file() {
-        return Ok(ModelPaths { asr, vad, lid });
+        return Ok(ModelPaths {
+            asr,
+            vad,
+            lid,
+            translation,
+        });
     }
 
     Err("файлы моделей не найдены. Выполните npm run fetch-models перед сборкой.".to_owned())
@@ -209,6 +231,10 @@ fn get_status(shared: State<'_, Arc<AppShared>>) -> AppStatus {
 #[tauri::command]
 fn set_settings(shared: State<'_, Arc<AppShared>>, settings: Settings) -> Result<Settings, String> {
     let _edit = lock(&shared.settings_edit);
+    translation::validate_phrases(
+        &settings.translate_to_english_phrase,
+        &settings.translate_to_russian_phrase,
+    )?;
     let new_spec = HotkeySpec::parse(&settings.hotkey)?;
     let normalized = settings.normalized();
     let previous = lock(&shared.settings).clone();

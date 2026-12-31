@@ -23,10 +23,25 @@ if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
 
 $modelsDir = Join-Path $releaseDir "models"
 $modelNames = @("en-ru-uk.tzf", "silero_vad.onnx", "tinylid.bin")
+$translationModelNames = @(
+    "core.ttpack",
+    "ru.ttpack",
+    "ru_in.ttpack",
+    "ru_out.ttpack",
+    "en.ttpack",
+    "en_in.ttpack",
+    "en_out.ttpack"
+)
 foreach ($modelName in $modelNames) {
     $modelPath = Join-Path $modelsDir $modelName
     if (-not (Test-Path -LiteralPath $modelPath -PathType Leaf)) {
         throw "Release model not found: $modelPath. Run npm run tauri build first."
+    }
+}
+foreach ($modelName in $translationModelNames) {
+    $modelPath = Join-Path $modelsDir "translation\$modelName"
+    if (-not (Test-Path -LiteralPath $modelPath -PathType Leaf)) {
+        throw "Release translation model not found: $modelPath. Run npm run tauri build first."
     }
 }
 
@@ -44,10 +59,14 @@ if (Test-Path -LiteralPath $stagingRoot) {
     Remove-Item -LiteralPath $resolvedStaging -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $appDir "models") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $appDir "models\translation") | Out-Null
 
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $appDir "tiny-dictate.exe")
 foreach ($modelName in $modelNames) {
     Copy-Item -LiteralPath (Join-Path $modelsDir $modelName) -Destination (Join-Path $appDir "models\$modelName")
+}
+foreach ($modelName in $translationModelNames) {
+    Copy-Item -LiteralPath (Join-Path $modelsDir "translation\$modelName") -Destination (Join-Path $appDir "models\translation\$modelName")
 }
 Copy-Item -LiteralPath (Join-Path $repoRoot "LICENSE") -Destination (Join-Path $appDir "LICENSE.txt")
 Copy-Item -LiteralPath (Join-Path $repoRoot "THIRD_PARTY_NOTICES.md") -Destination (Join-Path $appDir "THIRD_PARTY_NOTICES.md")
@@ -77,6 +96,9 @@ try {
     )
     foreach ($modelName in $modelNames) {
         $requiredEntries += "TinyDictate/models/$modelName"
+    }
+    foreach ($modelName in $translationModelNames) {
+        $requiredEntries += "TinyDictate/models/translation/$modelName"
     }
     foreach ($entry in $requiredEntries) {
         if ($entries -notcontains $entry) {

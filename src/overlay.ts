@@ -20,6 +20,9 @@ interface Settings {
   corner: string;
   silence_timeout_secs: number;
   glass_transparency: number;
+  translation_enabled: boolean;
+  translate_to_english_phrase: string;
+  translate_to_russian_phrase: string;
 }
 
 interface AppStatus {

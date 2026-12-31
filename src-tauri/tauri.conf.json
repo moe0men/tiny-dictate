@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "TinyDictate",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "identifier": "com.moe0men.tinydictate",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -23,6 +23,13 @@
       "resources/models/en-ru-uk.tzf": "models/en-ru-uk.tzf",
       "resources/models/silero_vad.onnx": "models/silero_vad.onnx",
       "resources/models/tinylid.bin": "models/tinylid.bin",
+      "resources/models/translation/core.ttpack": "models/translation/core.ttpack",
+      "resources/models/translation/ru.ttpack": "models/translation/ru.ttpack",
+      "resources/models/translation/ru_in.ttpack": "models/translation/ru_in.ttpack",
+      "resources/models/translation/ru_out.ttpack": "models/translation/ru_out.ttpack",
+      "resources/models/translation/en.ttpack": "models/translation/en.ttpack",
+      "resources/models/translation/en_in.ttpack": "models/translation/en_in.ttpack",
+      "resources/models/translation/en_out.ttpack": "models/translation/en_out.ttpack",
       "../LICENSE": "LICENSE.txt",
       "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     },

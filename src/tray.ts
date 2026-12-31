@@ -20,6 +20,7 @@ type View =
   | "overlay"
   | "corner"
   | "silence"
+  | "translation"
   | "autostart";
 type SubView = Exclude<View, "main">;
 
@@ -47,6 +48,9 @@ interface Settings {
   corner: Corner;
   silence_timeout_secs: number;
   glass_transparency: number;
+  translation_enabled: boolean;
+  translate_to_english_phrase: string;
+  translate_to_russian_phrase: string;
 }
 
 interface AppStatus {
@@ -79,6 +83,7 @@ const VIEW_TITLES: Record<SubView, string> = {
   overlay: "Оверлей",
   corner: "Угол экрана",
   silence: "Тишина до остановки",
+  translation: "Перевод",
   autostart: "Автозапуск с Windows",
 };
 
@@ -89,6 +94,7 @@ const VIEW_ORDER: View[] = [
   "overlay",
   "corner",
   "silence",
+  "translation",
   "autostart",
 ];
 
@@ -132,6 +138,7 @@ const summaryMicrophone = byId<HTMLSpanElement>("summary-microphone");
 const summaryOverlay = byId<HTMLSpanElement>("summary-overlay");
 const summaryCorner = byId<HTMLSpanElement>("summary-corner");
 const summarySilence = byId<HTMLSpanElement>("summary-silence");
+const summaryTranslation = byId<HTMLSpanElement>("summary-translation");
 const summaryAutostart = byId<HTMLSpanElement>("summary-autostart");
 const glassSlider = byId<HTMLInputElement>("glass-slider");
 const glassValue = byId<HTMLOutputElement>("glass-value");
@@ -141,6 +148,10 @@ const updateSummary = byId<HTMLSpanElement>("update-summary");
 const updateProgress = byId<HTMLDivElement>("update-progress");
 const updateProgressFill = byId<HTMLSpanElement>("update-progress-fill");
 const updateNote = byId<HTMLParagraphElement>("update-note");
+const translationForm = byId<HTMLFormElement>("translation-form");
+const translationToEnglish = byId<HTMLInputElement>("translation-to-english");
+const translationToRussian = byId<HTMLInputElement>("translation-to-russian");
+const translationHint = byId<HTMLParagraphElement>("translation-hint");
 
 const viewRoots: Record<View, HTMLElement> = {
   main: byId<HTMLElement>("view-main"),
@@ -149,6 +160,7 @@ const viewRoots: Record<View, HTMLElement> = {
   overlay: byId<HTMLElement>("view-overlay"),
   corner: byId<HTMLElement>("view-corner"),
   silence: byId<HTMLElement>("view-silence"),
+  translation: byId<HTMLElement>("view-translation"),
   autostart: byId<HTMLElement>("view-autostart"),
 };
 
@@ -160,6 +172,7 @@ let activeView: View = "main";
 let savingSettings = false;
 let updateState: UpdateState | null = null;
 let autostartEnabled = false;
+let translationDraftDirty = false;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -271,6 +284,30 @@ function setHotkeyHint(message: string | null, tone: "error" | null = null): voi
   }
 }
 
+function setTranslationHint(
+  message: string | null,
+  tone: "error" | null = null,
+): void {
+  translationHint.textContent = message ?? "";
+  if (tone === "error") {
+    translationHint.dataset.tone = "error";
+  } else {
+    delete translationHint.dataset.tone;
+  }
+}
+
+function normalizePhrase(value: string): string {
+  return value.trim().split(/\s+/).filter(Boolean).join(" ");
+}
+
+function syncTranslationInputs(force = false): void {
+  if (!settings || (!force && translationDraftDirty)) {
+    return;
+  }
+  translationToEnglish.value = settings.translate_to_english_phrase;
+  translationToRussian.value = settings.translate_to_russian_phrase;
+}
+
 function renderHotkeyDisplay(value: string): void {
   const parts = value
     .split("+")
@@ -363,6 +400,9 @@ function updateSelectedOptions(): void {
       case "silence":
         selected = String(settings.silence_timeout_secs) === value;
         break;
+      case "translation_enabled":
+        selected = settings.translation_enabled === (value === "true");
+        break;
       case "autostart":
         selected = autostartEnabled === (value === "true");
         break;
@@ -400,10 +440,14 @@ function applySettings(next: Settings): void {
   summaryOverlay.textContent = OVERLAY_LABELS[next.overlay];
   summaryCorner.textContent = CORNER_LABELS[next.corner];
   summarySilence.textContent = `${next.silence_timeout_secs} с`;
+  summaryTranslation.textContent = next.translation_enabled
+    ? "Включён"
+    : "Выключен";
   glassSlider.value = String(next.glass_transparency);
   glassSlider.setAttribute("aria-valuetext", `${next.glass_transparency}%`);
   glassValue.textContent = `${next.glass_transparency}%`;
   renderHotkeyDisplay(next.hotkey);
+  syncTranslationInputs();
   updateSelectedOptions();
 }
 
@@ -427,6 +471,10 @@ function focusCurrentView(): void {
   }
   if (activeView === "hotkey") {
     backButton.focus({ preventScroll: true });
+    return;
+  }
+  if (activeView === "translation") {
+    translationToEnglish.focus({ preventScroll: true });
     return;
   }
   const options = Array.from(
@@ -461,6 +509,13 @@ function navigate(view: View, focus = false): void {
     renderHotkeyDisplay(settings?.hotkey ?? "");
   } else {
     setHotkeyHint(null);
+  }
+  if (view === "translation") {
+    translationDraftDirty = false;
+    syncTranslationInputs(true);
+    setTranslationHint(null);
+  } else {
+    setTranslationHint(null);
   }
   menuContent.scrollTop = 0;
   setLocalError(null);
@@ -516,6 +571,20 @@ async function chooseOption(option: HTMLButtonElement): Promise<void> {
   if (!settings || savingSettings) {
     return;
   }
+  if (option.dataset.setting === "translation_enabled") {
+    const enabled = option.dataset.value === "true";
+    setLocalError(null);
+    const error = await saveSettings({
+      ...settings,
+      translation_enabled: enabled,
+    });
+    if (error) {
+      setTranslationHint(error, "error");
+    } else {
+      setTranslationHint(null);
+    }
+    return;
+  }
   if (option.dataset.setting === "autostart") {
     const enabled = option.dataset.value === "true";
     if (enabled === autostartEnabled) {
@@ -555,6 +624,45 @@ async function chooseOption(option: HTMLButtonElement): Promise<void> {
     return;
   }
   navigate("main");
+}
+
+async function submitTranslationPhrases(
+  event: SubmitEvent,
+): Promise<void> {
+  event.preventDefault();
+  if (!settings || savingSettings) {
+    return;
+  }
+  const toEnglish = normalizePhrase(translationToEnglish.value);
+  const toRussian = normalizePhrase(translationToRussian.value);
+  translationToEnglish.value = toEnglish;
+  translationToRussian.value = toRussian;
+  if (!toEnglish || !toRussian) {
+    setTranslationHint("Фраза не может быть пустой.", "error");
+    return;
+  }
+
+  const next = {
+    ...settings,
+    translate_to_english_phrase: toEnglish,
+    translate_to_russian_phrase: toRussian,
+  };
+  setLocalError(null);
+  setTranslationHint(null);
+  if (JSON.stringify(next) === JSON.stringify(settings)) {
+    translationDraftDirty = false;
+    setTranslationHint("Сохранено");
+    return;
+  }
+
+  const error = await saveSettings(next);
+  if (error) {
+    setTranslationHint(error, "error");
+    return;
+  }
+  translationDraftDirty = false;
+  syncTranslationInputs(true);
+  setTranslationHint("Сохранено");
 }
 
 function hotkeyFromEvent(event: KeyboardEvent): HotkeyCapture {
@@ -753,6 +861,21 @@ menuContent.addEventListener("click", (event) => {
   if (option && !savingSettings) {
     void chooseOption(option);
   }
+});
+
+translationToEnglish.addEventListener("input", () => {
+  translationDraftDirty = true;
+  setTranslationHint(null);
+});
+
+translationToRussian.addEventListener("input", () => {
+  translationDraftDirty = true;
+  setTranslationHint(null);
+});
+
+translationForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void submitTranslationPhrases(event);
 });
 
 window.addEventListener(

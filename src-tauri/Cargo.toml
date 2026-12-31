@@ -1,7 +1,7 @@
 [package]
 name = "tiny-dictate"
-version = "0.5.3"
-description = "Private Windows dictation app powered by tinyasr"
+version = "0.6.0"
+description = "Local Windows dictation and translation app powered by tinyasr and tinytranslate"
 authors = ["moe0men"]
 edition = "2024"
 rust-version = "1.100"
@@ -26,6 +26,9 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84" }
+# tinytranslate is vendored from the same pinned revision as the model packs;
+# this avoids fetching the 1.4 GiB model repository during every CI build.
+tinytranslate = { path = "vendor/tinytranslate" }
 cpal = "0.15.3"
 rubato = "0.16.2"
 arboard = { version = "3.7", default-features = false }

@@ -15,6 +15,9 @@ use crate::inject::{self, SyncOutcome, Typist};
 use crate::overlay;
 use crate::state::{AppShared, Phase, TextUpdate, emit_text, lock, set_status};
 use crate::text::Transcript;
+use crate::translation::{
+    self, TranslationConfig, TranslationEngine, TranslationOutcome, TranslationPaths,
+};
 
 const MAX_THREADS: usize = 4;
 const WORKER_POLL: Duration = Duration::from_millis(12);
@@ -32,6 +35,7 @@ pub enum WorkerCmd {
     Start {
         microphone: Option<String>,
         silence_timeout_secs: u64,
+        translation: Option<TranslationConfig>,
     },
     Stop,
 }
@@ -41,6 +45,7 @@ pub struct ModelPaths {
     pub asr: PathBuf,
     pub vad: PathBuf,
     pub lid: PathBuf,
+    pub translation: Option<TranslationPaths>,
 }
 
 /// Detects the spoken language once per recording, restricted to Russian and English.
@@ -128,6 +133,10 @@ fn worker_main(shared: Arc<AppShared>, receiver: Receiver<WorkerCmd>, paths: Mod
             return;
         }
     };
+    let mut translation_engine = paths
+        .translation
+        .clone()
+        .map(|translation_paths| TranslationEngine::new(translation_paths, threads));
     set_status(&shared, Phase::Idle, None, false);
 
     loop {
@@ -135,13 +144,18 @@ fn worker_main(shared: Arc<AppShared>, receiver: Receiver<WorkerCmd>, paths: Mod
             Ok(WorkerCmd::Start {
                 microphone,
                 silence_timeout_secs,
+                translation,
             }) => record_session(
                 &shared,
                 &models,
                 &detector,
                 &receiver,
-                microphone.as_deref(),
-                silence_timeout_secs,
+                RecordingSetup {
+                    microphone: microphone.as_deref(),
+                    silence_timeout_secs,
+                    translation: translation.as_ref(),
+                    translation_engine: &mut translation_engine,
+                },
             ),
             Ok(WorkerCmd::Stop) => {}
             Err(_) => break,
@@ -284,14 +298,26 @@ impl<'a> LiveSession<'a> {
     }
 }
 
+struct RecordingSetup<'a> {
+    microphone: Option<&'a str>,
+    silence_timeout_secs: u64,
+    translation: Option<&'a TranslationConfig>,
+    translation_engine: &'a mut Option<TranslationEngine>,
+}
+
 fn record_session(
     shared: &AppShared,
     models: &Models,
     detector: &LanguageDetector<'_>,
     receiver: &Receiver<WorkerCmd>,
-    microphone: Option<&str>,
-    silence_timeout_secs: u64,
+    setup: RecordingSetup<'_>,
 ) {
+    let RecordingSetup {
+        microphone,
+        silence_timeout_secs,
+        translation: translation_config,
+        translation_engine,
+    } = setup;
     let (audio_tx, audio_rx) = mpsc::channel::<Vec<f32>>();
     let capture = match audio::start_capture(audio_tx, microphone) {
         Ok(capture) => capture,
@@ -327,6 +353,7 @@ fn record_session(
     let mut next_lid_check = LID_FIRST_SAMPLES;
     let mut lid_buffer = Vec::<f32>::new();
     let mut lid_done = false;
+    let mut translation_audio = Vec::<f32>::new();
 
     'recording: loop {
         let mut drained = 0_u32;
@@ -340,6 +367,9 @@ fn record_session(
                     let resampled = resampler.push(&chunk);
                     if resampled.is_empty() {
                         continue;
+                    }
+                    if translation_config.is_some() {
+                        translation_audio.extend_from_slice(&resampled);
                     }
                     if !lid_done {
                         lid_buffer.extend_from_slice(&resampled);
@@ -391,6 +421,9 @@ fn record_session(
 
     let tail = resampler.flush();
     if !tail.is_empty() {
+        if translation_config.is_some() {
+            translation_audio.extend_from_slice(&tail);
+        }
         if !lid_done {
             lid_buffer.extend_from_slice(&tail);
         }
@@ -420,7 +453,7 @@ fn record_session(
     live.apply_events(shared, finish_events);
     live.transcript.finish();
 
-    let final_text = live.transcript.render().full();
+    let mut final_text = live.transcript.render().full();
     emit_text(
         shared,
         TextUpdate {
@@ -432,19 +465,75 @@ fn record_session(
         let _ = typist.sync(&final_text);
     }
 
+    let mut translated_output = false;
+    let mut translation_error = None;
+    if let Some(config) = translation_config
+        && !translation_audio.is_empty()
+    {
+        let result = translation::translate_recording(
+            models,
+            translation_engine.as_mut(),
+            config,
+            &translation_audio,
+            || {
+                emit_text(
+                    shared,
+                    TextUpdate {
+                        committed: "Перевожу…".to_owned(),
+                        partial: String::new(),
+                    },
+                );
+            },
+        );
+        match result {
+            Ok(TranslationOutcome::NotTriggered) => {}
+            Ok(TranslationOutcome::Translated(translated)) => {
+                final_text = translated;
+                translated_output = true;
+                emit_text(
+                    shared,
+                    TextUpdate {
+                        committed: final_text.clone(),
+                        partial: String::new(),
+                    },
+                );
+                if let Some(typist) = live.typist.as_mut() {
+                    let _ = typist.sync(&final_text);
+                }
+            }
+            Ok(TranslationOutcome::Empty) => {
+                final_text.clear();
+                emit_text(shared, TextUpdate::default());
+                if let Some(typist) = live.typist.as_mut() {
+                    let _ = typist.sync("");
+                }
+            }
+            Err(error) => {
+                translation_error = Some(format!("Не удалось перевести текст: {error}"));
+            }
+        }
+    }
+    drop(translation_audio);
+
     let outcome = if final_text.is_empty() {
         Ok("Речь не распознана".to_owned())
     } else {
-        inject::copy_to_clipboard(&final_text)
-            .map(|()| "Текст скопирован в буфер обмена".to_owned())
+        inject::copy_to_clipboard(&final_text).map(|()| {
+            if translated_output {
+                "Перевод скопирован в буфер обмена".to_owned()
+            } else {
+                "Текст скопирован в буфер обмена".to_owned()
+            }
+        })
     };
 
     if let Err(error) = overlay::hide_overlay(&shared.app) {
         eprintln!("overlay: {error}");
     }
-    match outcome {
-        Ok(message) => set_status(shared, Phase::Idle, Some(message), false),
-        Err(error) => set_status(shared, Phase::Error, Some(error), false),
+    match (translation_error, outcome) {
+        (Some(error), _) => set_status(shared, Phase::Error, Some(error), false),
+        (None, Ok(message)) => set_status(shared, Phase::Idle, Some(message), false),
+        (None, Err(error)) => set_status(shared, Phase::Error, Some(error), false),
     }
 }
 

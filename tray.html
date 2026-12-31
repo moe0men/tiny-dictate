@@ -50,6 +50,10 @@
         <rect x="4" y="13" width="7" height="6" rx="1" />
         <rect x="13" y="13" width="7" height="7" rx="1" />
       </symbol>
+      <symbol id="i-translate" viewBox="0 0 24 24">
+        <path d="M4 6h8M8 4v2M5.5 6c.5 3 2.5 5.5 5.5 7.5M9.5 6c-.5 2.5-2.5 5-5 7" />
+        <path d="m13.5 20 3.5-9 3.5 9M15 17h4" />
+      </symbol>
     </svg>
 
     <div class="menu-shell">
@@ -135,6 +139,17 @@
                 </svg>
                 <span class="row-label">Тишина до остановки</span>
                 <span class="row-summary" id="summary-silence"></span>
+                <svg class="chevron" aria-hidden="true">
+                  <use href="#i-chevron"></use>
+                </svg>
+              </button>
+
+              <button class="menu-row" type="button" data-open="translation">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-translate"></use>
+                </svg>
+                <span class="row-label">Перевод</span>
+                <span class="row-summary" id="summary-translation"></span>
                 <svg class="chevron" aria-hidden="true">
                   <use href="#i-chevron"></use>
                 </svg>
@@ -357,6 +372,72 @@
                 </svg>
               </button>
             </div>
+          </div>
+
+          <div class="view" id="view-translation" hidden>
+            <div class="menu-list" role="group" aria-label="Перевод">
+              <button
+                class="option"
+                type="button"
+                data-setting="translation_enabled"
+                data-value="true"
+              >
+                <span class="option-label">Включён</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+              <button
+                class="option"
+                type="button"
+                data-setting="translation_enabled"
+                data-value="false"
+              >
+                <span class="option-label">Выключен</span>
+                <svg class="check" aria-hidden="true">
+                  <use href="#i-check"></use>
+                </svg>
+              </button>
+            </div>
+
+            <form id="translation-form" class="translation-form" novalidate>
+              <div class="text-field">
+                <label class="field-caption" for="translation-to-english">На английский</label>
+                <input
+                  id="translation-to-english"
+                  class="text-input"
+                  type="text"
+                  maxlength="80"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </div>
+              <div class="text-field">
+                <label class="field-caption" for="translation-to-russian">На русский</label>
+                <input
+                  id="translation-to-russian"
+                  class="text-input"
+                  type="text"
+                  maxlength="80"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </div>
+              <p class="menu-note">
+                Скажите фразу в начале диктовки, затем — текст. Перевод работает с русского на английский и с английского на русский.
+              </p>
+              <div class="translation-actions">
+                <button id="translation-save" class="primary-button" type="submit">
+                  Сохранить
+                </button>
+                <p
+                  id="translation-hint"
+                  class="menu-hint"
+                  role="status"
+                  aria-live="polite"
+                ></p>
+              </div>
+            </form>
           </div>
 
           <div class="view" id="view-autostart" hidden>

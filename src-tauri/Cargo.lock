@@ -3628,7 +3628,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-dictate"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "arboard",
  "cpal",
@@ -3639,6 +3639,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tinyasr",
+ "tinytranslate",
  "uiautomation",
  "ureq",
  "windows 0.101.0",
@@ -3660,6 +3661,10 @@ dependencies = [
  "displaydoc",
  "zerovec",
 ]
+
+[[package]]
+name = "tinytranslate"
+version = "0.2.0"
 
 [[package]]
 name = "tokio"

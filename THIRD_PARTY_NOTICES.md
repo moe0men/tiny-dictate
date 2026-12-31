@@ -3,6 +3,26 @@
 TinyDictate uses the following third-party software and model files. TinyDictate
 is not affiliated with or endorsed by these projects.
 
+## tinytranslate and its models
+
+- Project: <https://github.com/dkaraush/tinytranslate>
+- Pinned revision: `7a5531ca12c0712394664dd7dc9f94d888c9a6c5`
+- License: Apache License 2.0. The upstream license text is included with the
+  vendored runtime in
+  [`src-tauri/vendor/tinytranslate/LICENSE`](src-tauri/vendor/tinytranslate/LICENSE);
+  it is the same Apache License 2.0 as the root [LICENSE](LICENSE).
+- The tinytranslate runtime source is vendored unmodified under
+  `src-tauri/vendor/tinytranslate/` (without the model packs, web demo and
+  benchmarks).
+- The bundled translation packs `core.ttpack`, `ru.ttpack`, `ru_in.ttpack`,
+  `ru_out.ttpack`, `en.ttpack`, `en_in.ttpack` and `en_out.ttpack` are downloaded
+  from the pinned tinytranslate revision at build time, decompressed, and
+  verified by SHA-256. They are not committed to git.
+- Upstream model attribution lists Tencent Hy-MT3, Qwen3.8, FineWeb, FineWeb2,
+  HPLT, Wikipedia, Aya and OpenAssistant as models and datasets used throughout
+  training. Links and details are in the upstream
+  [README](https://github.com/dkaraush/tinytranslate#attribution).
+
 ## tinyasr and its models
 
 - Project: <https://github.com/dkaraush/tinyasr>

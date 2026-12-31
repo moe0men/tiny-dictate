@@ -1,7 +1,8 @@
 //! GitHub Releases based update checks, downloads and installation.
 //!
-//! The check is anonymous. While the repository is private GitHub answers
-//! 404, so the updater stays quiet and starts working once it is public.
+//! The check is anonymous against the public repository. A missing release
+//! (404) is treated as unavailable; GitHub rate limits (403/429) are reported
+//! on manual checks and stay silent on automatic ones.
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Write};
@@ -323,8 +324,7 @@ fn fetch_latest_release() -> Result<Release, CheckError> {
                 .map_err(|error| CheckError::Failed(format!("некорректный ответ GitHub: {error}")))
         }
         Err(ureq::Error::Status(404, _)) => Err(CheckError::Unavailable(
-            "обновления пока недоступны: репозиторий ещё не опубликован или в нём нет релизов"
-                .to_owned(),
+            "обновления пока недоступны: в репозитории нет опубликованных релизов".to_owned(),
         )),
         Err(ureq::Error::Status(code, _)) if code == 403 || code == 429 => Err(CheckError::Failed(
             "GitHub временно ограничил число проверок. Попробуйте позже".to_owned(),

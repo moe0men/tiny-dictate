@@ -2,7 +2,7 @@
 
 ## Scope
 
-- **Проект:** TinyDictate, приватный репозиторий `moe0men/tiny-dictate`, ветка `main`.
+- **Проект:** TinyDictate, репозиторий `moe0men/tiny-dictate`, ветка `main` (на момент аудита был приватным, сейчас публичный).
 - **Объект аудита:** выпуск `v0.8.0` (коммит `64f7bc6`) и изменения, подготовленные для `v0.8.1`.
 - **Стек:** Windows 10/11 x64, Tauri 2.13.1, Rust 1.100 (edition 2024), Vanilla TypeScript, Vite 8.4.6, WebView2.
 - **БД:** нет; настройки хранятся локально в `settings.json`.
@@ -85,7 +85,7 @@
 
 - **Где:** `THIRD_PARTY_NOTICES.md:88-92` (общая фраза про remaining Rust/npm packages), `src-tauri/tauri.conf.json:33-34` и `scripts/package-portable.ps1` (в поставку входят только корневой `LICENSE` и этот файл).
 - **Суть:** для MIT/BSD-зависимостей и Apache-2.0 компонентов нужны тексты лицензий/copyright-уведомления; сейчас они не приложены полностью, хотя `tinyasr`/`tinytranslate`/Silero/tinylid и Roboto указаны и атрибутированы.
-- **Статус:** **отложено владельцем по плану:** после проверки релиза обновить README/THIRD_PARTY_NOTICES, добавить описание модуля перевода, активации по голосу, GIF и лицензии tinytranslate («маленького переводчика»). В v0.8.1 не входит.
+- **Статус:** **частично исправлено после аудита (README/уведомления, без нового релиза).** В `THIRD_PARTY_NOTICES.md` добавлены полный текст Apache License 2.0 для tinytranslate/tinyasr/Roboto/Material Symbols и ссылки на атрибуцию моделей и датасетов; в README появились разделы о переводе и активации по голосу, новые скриншоты/GIF, раздел безопасности и блок лицензий tinytranslate. Остаётся: полный per-package набор лицензий и copyright-уведомлений всех транзитивных Rust/npm-зависимостей (для этого нужен отдельный license-bundle, например через `cargo-about`/license-checker).
 
 ### LOW / hardening
 
@@ -150,7 +150,7 @@
 ## Остаточные риски и непроверенное
 
 - **H-1:** нет Authenticode/Ed25519-подписи; компрометация GitHub-релиза/аккаунта/CI и доверенный TLS-перехват остаются риском; TOCTOU в `%TEMP%` и помощник без проверки подписи (M-4).
-- **M-5/M-6/M-7/M-8:** буфер/история Windows, гонка фокуса, CSP/IPC, полнота лицензий — не исправлены или отложены; см. рекомендации выше.
+- **M-5/M-6/M-7:** буфер/история Windows, гонка фокуса, CSP/IPC — не исправлены; см. рекомендации выше. **M-8** частично исправлен: полные тексты tinytranslate/tinyasr/Silero VAD/Roboto/Material Symbols и атрибуции добавлены в `THIRD_PARTY_NOTICES.md`, остальные транзитивные зависимости пока перечислены только по lock-файлам.
 - **L-1…L-7:** fallback-каталоги, автозапуск при ошибке `current_exe`, захват оверлея, wake-word, хеши моделей, charset версии, отсутствие подписи.
 - **Не аудировано построчно:** vendored `tinytranslate` (SIMD/FFI `unsafe`), upstream `tinyasr` (взят с pinned rev), исходники WebView2 Runtime, поведение ОС при pagefile/hibernation/дампах памяти, GitHub-настройки (branch protection, secret scanning, environments), реальные ACL `ProgramData`/`%TEMP%` на конкретной машине.
 - **Динамика:** не проводились DAST/пентест, проверка реального трафика через firewall, мониторинг файловой системы; статический анализ не заменяет ручную проверку релиза владельцем.

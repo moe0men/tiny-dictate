@@ -355,15 +355,6 @@ body {
   transition: width 150ms linear;
 }
 
-.update-note {
-  margin: 3px 8px 4px;
-  color: var(--menu-muted);
-  font-size: 11px;
-  line-height: 15px;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
 .notice {
   flex: none;
   margin: 4px 4px 2px;
@@ -502,6 +493,19 @@ body {
 .autostart-note {
   margin: 8px 10px 0;
   line-height: 16px;
+}
+
+.voice-note {
+  margin: 8px 10px 0;
+  line-height: 16px;
+}
+
+#view-silence .menu-list {
+  gap: 0;
+}
+
+#view-silence .option {
+  min-height: 41px;
 }
 
 .translation-note {

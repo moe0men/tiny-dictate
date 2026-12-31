@@ -16,6 +16,7 @@ type Phase = "loading" | "idle" | "recording" | "finishing" | "error";
 type View =
   | "main"
   | "hotkey"
+  | "voice"
   | "microphone"
   | "overlay"
   | "corner"
@@ -49,6 +50,7 @@ interface Settings {
   silence_timeout_secs: number;
   glass_transparency: number;
   translation_enabled: boolean;
+  voice_activation_enabled: boolean;
 }
 
 interface AppStatus {
@@ -77,6 +79,7 @@ const CORNER_LABELS: Record<Corner, string> = {
 
 const VIEW_TITLES: Record<SubView, string> = {
   hotkey: "Горячая клавиша",
+  voice: "Активация по голосу",
   microphone: "Микрофон",
   overlay: "Оверлей",
   corner: "Угол экрана",
@@ -88,6 +91,7 @@ const VIEW_TITLES: Record<SubView, string> = {
 const VIEW_ORDER: View[] = [
   "main",
   "hotkey",
+  "voice",
   "microphone",
   "overlay",
   "corner",
@@ -132,6 +136,7 @@ const hotkeyDisplay = byId<HTMLDivElement>("hotkey-display");
 const hotkeyHint = byId<HTMLParagraphElement>("hotkey-hint");
 const microphoneOptions = byId<HTMLDivElement>("microphone-options");
 const summaryHotkey = byId<HTMLSpanElement>("summary-hotkey");
+const summaryVoice = byId<HTMLSpanElement>("summary-voice");
 const summaryMicrophone = byId<HTMLSpanElement>("summary-microphone");
 const summaryOverlay = byId<HTMLSpanElement>("summary-overlay");
 const summaryCorner = byId<HTMLSpanElement>("summary-corner");
@@ -145,11 +150,11 @@ const updateLabel = byId<HTMLSpanElement>("update-label");
 const updateSummary = byId<HTMLSpanElement>("update-summary");
 const updateProgress = byId<HTMLDivElement>("update-progress");
 const updateProgressFill = byId<HTMLSpanElement>("update-progress-fill");
-const updateNote = byId<HTMLParagraphElement>("update-note");
 
 const viewRoots: Record<View, HTMLElement> = {
   main: byId<HTMLElement>("view-main"),
   hotkey: byId<HTMLElement>("view-hotkey"),
+  voice: byId<HTMLElement>("view-voice"),
   microphone: byId<HTMLElement>("view-microphone"),
   overlay: byId<HTMLElement>("view-overlay"),
   corner: byId<HTMLElement>("view-corner"),
@@ -203,8 +208,6 @@ function renderUpdate(state: UpdateState | null): void {
   updateButton.dataset.tone = "";
   updateButton.title = "";
   updateButton.disabled = false;
-  updateNote.hidden = true;
-  updateNote.textContent = "";
   updateProgress.hidden = true;
   updateProgressFill.style.width = "0%";
 
@@ -214,7 +217,8 @@ function renderUpdate(state: UpdateState | null): void {
     return;
   }
 
-  updateButton.title = `Установлена версия ${state.current_version}`;
+  const versionTitle = `Установлена версия ${state.current_version}`;
+  updateButton.title = versionTitle;
   switch (state.phase) {
     case "idle":
       updateLabel.textContent = "Проверить обновление";
@@ -253,13 +257,14 @@ function renderUpdate(state: UpdateState | null): void {
       break;
     case "error":
       updateLabel.textContent = "Проверить обновление";
-      updateSummary.textContent = "ошибка";
+      updateSummary.textContent = state.message?.includes("ограничил число проверок")
+        ? "лимит GitHub"
+        : "ошибка";
       updateButton.dataset.tone = "error";
+      if (state.message) {
+        updateButton.title = `${versionTitle}\n${state.message}`;
+      }
       break;
-  }
-  if (state.phase === "error" && state.message) {
-    updateNote.textContent = state.message;
-    updateNote.hidden = false;
   }
 }
 
@@ -372,6 +377,9 @@ function updateSelectedOptions(): void {
       case "translation_enabled":
         selected = settings.translation_enabled === (value === "true");
         break;
+      case "voice_activation_enabled":
+        selected = settings.voice_activation_enabled === (value === "true");
+        break;
       case "autostart":
         selected = autostartEnabled === (value === "true");
         break;
@@ -403,6 +411,9 @@ function rebuildMicrophoneOptions(): void {
 function applySettings(next: Settings): void {
   settings = next;
   summaryHotkey.textContent = next.hotkey.split("+").join(" + ");
+  summaryVoice.textContent = next.voice_activation_enabled
+    ? "Включён"
+    : "Выключен";
   const microphone = next.microphone ?? "Системный по умолчанию";
   summaryMicrophone.textContent = microphone;
   summaryMicrophone.title = microphone;
@@ -521,6 +532,8 @@ function patchFromOption(option: HTMLButtonElement): Partial<Settings> | null {
       return { silence_timeout_secs: Number(value) };
     case "translation_enabled":
       return { translation_enabled: value === "true" };
+    case "voice_activation_enabled":
+      return { voice_activation_enabled: value === "true" };
     default:
       return null;
   }

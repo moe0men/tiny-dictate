@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::hotkey::{DEFAULT_HOTKEY, HotkeySpec};
 
 const SETTINGS_FILE: &str = "settings.json";
-const MIN_SILENCE_SECS: u64 = 5;
+const MIN_SILENCE_SECS: u64 = 1;
 const MAX_SILENCE_SECS: u64 = 10;
 const MAX_GLASS_TRANSPARENCY: u8 = 80;
 const DEFAULT_GLASS_TRANSPARENCY: u8 = 45;
@@ -48,6 +48,9 @@ pub struct Settings {
     /// Translation is opt-in. When off, the trigger phrases are ignored and no
     /// translation pass or model loading happens.
     pub translation_enabled: bool,
+    /// While enabled, the local wake-word worker listens for «диктофон» and
+    /// starts dictation while the app is idle.
+    pub voice_activation_enabled: bool,
 }
 
 impl Default for Settings {
@@ -60,6 +63,7 @@ impl Default for Settings {
             silence_timeout_secs: 5,
             glass_transparency: DEFAULT_GLASS_TRANSPARENCY,
             translation_enabled: false,
+            voice_activation_enabled: false,
         }
     }
 }
@@ -137,6 +141,7 @@ mod tests {
             silence_timeout_secs: 42,
             glass_transparency: 200,
             translation_enabled: true,
+            voice_activation_enabled: true,
         }
         .normalized();
 
@@ -147,6 +152,7 @@ mod tests {
         assert_eq!(settings.silence_timeout_secs, 10);
         assert_eq!(settings.glass_transparency, MAX_GLASS_TRANSPARENCY);
         assert!(settings.translation_enabled);
+        assert!(settings.voice_activation_enabled);
     }
 
     #[test]
@@ -169,6 +175,7 @@ mod tests {
         assert_eq!(settings.silence_timeout_secs, 5);
         assert_eq!(settings.glass_transparency, DEFAULT_GLASS_TRANSPARENCY);
         assert!(!settings.translation_enabled);
+        assert!(!settings.voice_activation_enabled);
     }
 
     #[test]
@@ -179,6 +186,7 @@ mod tests {
         assert_eq!(settings.hotkey, DEFAULT_HOTKEY);
         assert_eq!(settings.overlay, OverlayMode::Captions);
         assert!(!settings.translation_enabled);
+        assert!(!settings.voice_activation_enabled);
     }
 
     #[test]
@@ -195,6 +203,7 @@ mod tests {
             silence_timeout_secs: 9,
             glass_transparency: 60,
             translation_enabled: true,
+            voice_activation_enabled: true,
         };
 
         settings.save(&dir)?;

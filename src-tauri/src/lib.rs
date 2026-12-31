@@ -14,6 +14,7 @@ mod text;
 mod translation;
 mod tray;
 mod update;
+mod wake;
 mod windows;
 
 use std::path::PathBuf;
@@ -29,6 +30,7 @@ use crate::state::{
     AppShared, AppStatus, Phase, emit_settings, lock, set_hotkey_error, set_status,
 };
 use crate::update::UpdateState;
+use crate::wake::WakeCmd;
 
 /// Builds and runs the desktop application.
 ///
@@ -85,6 +87,7 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
         settings_edit: Mutex::new(()),
         hotkey: Mutex::new(None),
         worker_tx: Mutex::new(None),
+        wake_tx: Mutex::new(None),
         update: Mutex::new(initial_update),
         pending_update: Mutex::new(None),
     });
@@ -96,12 +99,21 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
     tray::setup(&handle)?;
 
     match model_paths(&handle) {
-        Ok(paths) => match dictation::spawn(shared.clone(), paths) {
-            Ok(worker) => {
-                *lock(&shared.worker_tx) = Some(worker);
+        Ok(paths) => {
+            match wake::spawn(shared.clone(), paths.clone()) {
+                Ok(worker) => {
+                    *lock(&shared.wake_tx) = Some(worker);
+                }
+                Err(error) => eprintln!("wake: {error}"),
             }
-            Err(error) => set_status(&shared, Phase::Error, Some(error), false),
-        },
+            match dictation::spawn(shared.clone(), paths) {
+                Ok(worker) => {
+                    *lock(&shared.worker_tx) = Some(worker);
+                }
+                Err(error) => set_status(&shared, Phase::Error, Some(error), false),
+            }
+            notify_wake(&shared, &settings);
+        }
         Err(error) => set_status(&shared, Phase::Error, Some(error), false),
     }
 
@@ -255,14 +267,34 @@ fn set_settings(shared: State<'_, Arc<AppShared>>, settings: Settings) -> Result
     }
 
     *lock(&shared.settings) = normalized.clone();
+    let voice_changed = previous.voice_activation_enabled != normalized.voice_activation_enabled
+        || previous.microphone != normalized.microphone;
     if let Err(error) = overlay::configure(&shared.app, &normalized) {
         eprintln!("settings: cannot update the overlay: {error}");
+    }
+    if voice_changed {
+        notify_wake(&shared, &normalized);
     }
     if lock(&shared.hotkey).is_some() {
         set_hotkey_error(&shared, None);
     }
     emit_settings(&shared, &normalized);
     Ok(normalized)
+}
+
+fn notify_wake(shared: &AppShared, settings: &Settings) {
+    let Some(worker) = lock(&shared.wake_tx).clone() else {
+        return;
+    };
+    if worker
+        .send(WakeCmd::Configure {
+            enabled: settings.voice_activation_enabled,
+            microphone: settings.microphone.clone(),
+        })
+        .is_err()
+    {
+        eprintln!("wake: обработчик голосовой активации недоступен");
+    }
 }
 
 #[tauri::command]

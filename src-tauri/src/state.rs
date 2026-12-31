@@ -11,6 +11,7 @@ use crate::dictation::WorkerCmd;
 use crate::hotkey::Registration as HotkeyRegistration;
 use crate::settings::Settings;
 use crate::update::{PendingUpdate, UpdateState};
+use crate::wake::WakeCmd;
 
 pub const EVENT_STATE: &str = "dictation:state";
 pub const EVENT_TEXT: &str = "dictation:text";
@@ -79,6 +80,7 @@ pub struct AppShared {
     pub settings_edit: Mutex<()>,
     pub hotkey: Mutex<Option<HotkeyRegistration>>,
     pub worker_tx: Mutex<Option<Sender<WorkerCmd>>>,
+    pub wake_tx: Mutex<Option<Sender<WakeCmd>>>,
     pub update: Mutex<UpdateState>,
     pub pending_update: Mutex<Option<PendingUpdate>>,
 }

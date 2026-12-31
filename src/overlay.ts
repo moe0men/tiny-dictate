@@ -21,6 +21,7 @@ interface Settings {
   silence_timeout_secs: number;
   glass_transparency: number;
   translation_enabled: boolean;
+  voice_activation_enabled: boolean;
 }
 
 interface AppStatus {

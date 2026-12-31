@@ -2,8 +2,8 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,7 @@ const LID_MAX_SAMPLES: usize = 20 * 16_000;
 const INITIAL_LANGUAGE: &str = "ru";
 const ENGLISH_LANGUAGE: &str = "en";
 const SUPPORTED_LANGUAGES: [&str; 2] = ["ru", "en"];
+static SHARED_MODELS: OnceLock<Result<Arc<Models>, String>> = OnceLock::new();
 
 #[derive(Debug)]
 pub enum WorkerCmd {
@@ -50,6 +51,29 @@ pub struct ModelPaths {
     pub vad: PathBuf,
     pub lid: PathBuf,
     pub translation: Option<TranslationPaths>,
+}
+
+fn worker_threads() -> usize {
+    thread::available_parallelism()
+        .map(|value| value.get())
+        .unwrap_or(1)
+        .clamp(1, MAX_THREADS)
+}
+
+/// Loads the recognition models once for both dictation and voice activation.
+///
+/// # Errors
+///
+/// Returns a message when either model file cannot be loaded.
+pub fn load_shared_models(paths: &ModelPaths) -> Result<Arc<Models>, String> {
+    SHARED_MODELS
+        .get_or_init(|| {
+            let mut models = Models::load_file(&paths.asr, &paths.vad)
+                .map_err(|error| format!("не удалось загрузить модель распознавания: {error}"))?;
+            models.set_threads(worker_threads());
+            Ok(Arc::new(models))
+        })
+        .clone()
 }
 
 /// Detects the spoken language once per recording, restricted to Russian and English.
@@ -109,26 +133,15 @@ pub fn spawn(shared: Arc<AppShared>, paths: ModelPaths) -> Result<Sender<WorkerC
 }
 
 fn worker_main(shared: Arc<AppShared>, receiver: Receiver<WorkerCmd>, paths: ModelPaths) {
-    let mut models = match Models::load_file(&paths.asr, &paths.vad) {
+    let models = match load_shared_models(&paths) {
         Ok(models) => models,
         Err(error) => {
             *lock(&shared.worker_tx) = None;
-            set_status(
-                &shared,
-                Phase::Error,
-                Some(format!(
-                    "не удалось загрузить модель распознавания: {error}"
-                )),
-                false,
-            );
+            set_status(&shared, Phase::Error, Some(error), false);
             return;
         }
     };
-    let threads = thread::available_parallelism()
-        .map(|value| value.get())
-        .unwrap_or(1)
-        .clamp(1, MAX_THREADS);
-    models.set_threads(threads);
+    let threads = worker_threads();
     let detector = match load_detector(&paths, &models, threads) {
         Ok(detector) => detector,
         Err(error) => {
@@ -550,7 +563,7 @@ fn record_session(
     set_status(shared, Phase::Recording, None, live.live_typing);
     let _ = live.apply_events(shared, initial_events);
 
-    let timeout = Duration::from_secs(silence_timeout_secs.clamp(5, 10));
+    let timeout = Duration::from_secs(silence_timeout_secs.clamp(1, 10));
     let mut next_lid_check = LID_FIRST_SAMPLES;
     let mut lid_buffer = Vec::<f32>::new();
     let mut lid_done = false;

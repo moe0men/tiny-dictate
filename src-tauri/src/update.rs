@@ -26,6 +26,8 @@ const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/moe0men/tiny-dictate/releases/latest";
 const HELPER_FLAG: &str = "--apply-portable-update";
 const AUTO_CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
+const MAX_UPDATE_ENTRIES: usize = 4096;
+const MAX_UPDATE_UNPACKED_BYTES: u64 = 512 * 1024 * 1024;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 static LAST_CHECK: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
@@ -256,13 +258,25 @@ fn apply_release(shared: &Arc<AppShared>, release: &Release, portable: bool) {
         });
         return;
     };
+    let Some(sha256) = sha256_hex(asset.digest.as_deref()) else {
+        update_state(shared, |state| {
+            state.phase = UpdatePhase::Error;
+            state.latest_version = Some(version.clone());
+            state.progress = None;
+            state.message = Some(format!(
+                "в релизе v{version} нет корректной контрольной суммы SHA-256 для файла: {}",
+                asset.name
+            ));
+        });
+        return;
+    };
 
     *lock(&shared.pending_update) = Some(PendingUpdate {
         version: version.clone(),
         name: asset.name.clone(),
         url: asset.url.clone(),
         size: asset.size,
-        digest: asset.digest.clone(),
+        digest: Some(format!("sha256:{sha256}")),
         portable,
     });
     update_state(shared, |state| {
@@ -286,6 +300,7 @@ fn api_agent() -> Result<ureq::Agent, String> {
     let connector = tls_connector()?;
     Ok(ureq::AgentBuilder::new()
         .tls_connector(connector)
+        .https_only(true)
         .user_agent(USER_AGENT)
         .timeout_connect(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
@@ -423,6 +438,11 @@ fn install_worker(shared: &Arc<AppShared>, pending: &PendingUpdate) -> Result<()
 }
 
 fn download_update(shared: &Arc<AppShared>, pending: &PendingUpdate) -> Result<PathBuf, String> {
+    let expected = sha256_hex(pending.digest.as_deref())
+        .ok_or_else(|| {
+            "у обновления нет корректной контрольной суммы SHA-256. Установка отменена".to_owned()
+        })?
+        .to_owned();
     let directory = std::env::temp_dir()
         .join("TinyDictate")
         .join("updates")
@@ -435,6 +455,7 @@ fn download_update(shared: &Arc<AppShared>, pending: &PendingUpdate) -> Result<P
 
     let agent = ureq::AgentBuilder::new()
         .tls_connector(tls_connector()?)
+        .https_only(true)
         .user_agent(USER_AGENT)
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(60))
@@ -492,13 +513,10 @@ fn download_update(shared: &Arc<AppShared>, pending: &PendingUpdate) -> Result<P
         let _ = fs::remove_file(&partial);
         return Err("загруженный файл неполный. Попробуйте ещё раз".to_owned());
     }
-    if let Some(digest) = pending.digest.as_deref() {
-        let expected = digest.strip_prefix("sha256:").unwrap_or(digest);
-        let actual = hex_digest(&hasher.finalize());
-        if !expected.eq_ignore_ascii_case(&actual) {
-            let _ = fs::remove_file(&partial);
-            return Err("контрольная сумма обновления не совпала. Загрузка отменена".to_owned());
-        }
+    let actual = hex_digest(&hasher.finalize());
+    if !expected.eq_ignore_ascii_case(&actual) {
+        let _ = fs::remove_file(&partial);
+        return Err("контрольная сумма обновления не совпала. Загрузка отменена".to_owned());
     }
 
     let _ = fs::remove_file(&destination);
@@ -513,6 +531,15 @@ fn hex_digest(bytes: &[u8]) -> String {
         output.push_str(&format!("{byte:02x}"));
     }
     output
+}
+
+fn sha256_hex(digest: Option<&str>) -> Option<&str> {
+    let hex = digest?.strip_prefix("sha256:")?;
+    if hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Some(hex)
+    } else {
+        None
+    }
 }
 
 /// Launches the NSIS installer elevated through `ShellExecuteW` and exits the
@@ -704,6 +731,10 @@ fn extract_archive(archive: &Path, staging: &Path) -> Result<(), String> {
         .map_err(|error| format!("не удалось открыть архив обновления: {error}"))?;
     let mut archive = zip::ZipArchive::new(BufReader::new(file))
         .map_err(|error| format!("не удалось прочитать архив обновления: {error}"))?;
+    if archive.len() > MAX_UPDATE_ENTRIES {
+        return Err("архив обновления содержит слишком много файлов".to_owned());
+    }
+    let mut unpacked = 0_u64;
     for index in 0..archive.len() {
         let mut entry = archive
             .by_index(index)
@@ -711,11 +742,18 @@ fn extract_archive(archive: &Path, staging: &Path) -> Result<(), String> {
         let Some(relative) = entry.enclosed_name() else {
             return Err("архив обновления содержит недопустимый путь".to_owned());
         };
+        if relative.to_string_lossy().contains(':') {
+            return Err("архив обновления содержит недопустимое имя файла".to_owned());
+        }
         let destination = staging.join(relative);
         if entry.is_dir() {
             fs::create_dir_all(&destination)
                 .map_err(|error| format!("не удалось распаковать обновление: {error}"))?;
             continue;
+        }
+        let declared = entry.size();
+        if unpacked.saturating_add(declared) > MAX_UPDATE_UNPACKED_BYTES {
+            return Err("архив обновления слишком большой после распаковки".to_owned());
         }
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)
@@ -723,8 +761,16 @@ fn extract_archive(archive: &Path, staging: &Path) -> Result<(), String> {
         }
         let mut output = File::create(&destination)
             .map_err(|error| format!("не удалось распаковать обновление: {error}"))?;
-        std::io::copy(&mut entry, &mut output)
-            .map_err(|error| format!("не удалось распаковать обновление: {error}"))?;
+        let remaining = MAX_UPDATE_UNPACKED_BYTES - unpacked;
+        let copied = std::io::copy(
+            &mut (&mut entry).take(remaining.saturating_add(1)),
+            &mut output,
+        )
+        .map_err(|error| format!("не удалось распаковать обновление: {error}"))?;
+        if copied > remaining {
+            return Err("архив обновления слишком большой после распаковки".to_owned());
+        }
+        unpacked += copied;
     }
     Ok(())
 }
@@ -741,7 +787,7 @@ fn copy_update_tree(source: &Path, destination: &Path, skip_data: bool) -> Resul
     for entry in entries {
         let entry = entry.map_err(|error| format!("не удалось прочитать обновление: {error}"))?;
         let name = entry.file_name();
-        if skip_data && name.to_string_lossy() == "data" {
+        if skip_data && name.to_string_lossy().eq_ignore_ascii_case("data") {
             continue;
         }
         let from = entry.path();
@@ -831,6 +877,19 @@ mod tests {
     }
 
     #[test]
+    fn requires_a_full_sha256_digest() {
+        let valid = "a".repeat(64);
+        assert_eq!(
+            sha256_hex(Some(&format!("sha256:{valid}"))),
+            Some(valid.as_str())
+        );
+        assert!(sha256_hex(None).is_none());
+        assert!(sha256_hex(Some("sha256:abc")).is_none());
+        assert!(sha256_hex(Some(&format!("sha256:{}", "g".repeat(64)))).is_none());
+        assert!(sha256_hex(Some(&format!("md5:{valid}"))).is_none());
+    }
+
+    #[test]
     fn copies_update_files_but_keeps_user_data() {
         let dir = temp_dir("copy");
         let source = dir.join("stage");
@@ -857,6 +916,31 @@ mod tests {
         );
         assert_eq!(
             fs::read(destination.join("data/settings.json")).expect("read settings"),
+            b"user settings"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keeps_user_data_when_archive_uses_uppercase_data() {
+        let dir = temp_dir("copy-data-case");
+        let source = dir.join("stage");
+        let destination = dir.join("app");
+        fs::create_dir_all(source.join("DATA")).expect("create source data");
+        fs::write(source.join("DATA/settings.json"), b"new settings").expect("write new data");
+        fs::write(source.join("tiny-dictate.exe"), b"new exe").expect("write exe");
+        fs::create_dir_all(destination.join("data")).expect("create destination data");
+        fs::write(destination.join("data/settings.json"), b"user settings")
+            .expect("write user data");
+
+        copy_update_tree(&source, &destination, true).expect("copy succeeds");
+
+        assert_eq!(
+            fs::read(destination.join("data/settings.json")).expect("read settings"),
+            b"user settings"
+        );
+        assert_eq!(
+            fs::read(destination.join("DATA/settings.json")).expect("read settings via alias"),
             b"user settings"
         );
         let _ = fs::remove_dir_all(&dir);

@@ -340,6 +340,8 @@ fn install_update(shared: State<'_, Arc<AppShared>>) -> Result<(), String> {
 /// Handles the helper mode used by portable self-updates before Tauri starts.
 #[must_use]
 pub fn run_update_helper() -> Option<i32> {
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = std::env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
     update::helper_main(&args)
 }

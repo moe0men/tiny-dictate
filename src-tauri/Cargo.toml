@@ -1,6 +1,6 @@
 [package]
 name = "tiny-dictate"
-version = "0.8.0"
+version = "0.8.1"
 description = "Local Windows dictation and translation app powered by tinyasr and tinytranslate"
 authors = ["moe0men"]
 edition = "2024"
@@ -34,7 +34,7 @@ rubato = "0.16.2"
 arboard = { version = "3.7", default-features = false }
 uiautomation = { version = "0.26", features = ["pattern"] }
 ureq = { version = "2.12", default-features = false, features = ["native-tls", "gzip"] }
-zip = { version = "2.6", default-features = false, features = ["deflate"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 winreg = "0.56"
 windows = { version = "0.101", features = [

@@ -171,6 +171,11 @@ let activeView: View = "main";
 let savingSettings = false;
 let updateState: UpdateState | null = null;
 let autostartEnabled = false;
+let updateDotsTimer: number | null = null;
+let updateDotsIndex = 0;
+
+const UPDATE_DOTS = [".", "..", "...", ""] as const;
+const UPDATE_DOTS_INTERVAL_MS = 300;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -203,7 +208,25 @@ function setLocalError(message: string | null): void {
   refreshBanner();
 }
 
+function stopUpdateDots(): void {
+  if (updateDotsTimer !== null) {
+    window.clearInterval(updateDotsTimer);
+    updateDotsTimer = null;
+  }
+}
+
+function startUpdateDots(): void {
+  stopUpdateDots();
+  updateDotsIndex = 0;
+  updateSummary.textContent = UPDATE_DOTS[updateDotsIndex];
+  updateDotsTimer = window.setInterval(() => {
+    updateDotsIndex = (updateDotsIndex + 1) % UPDATE_DOTS.length;
+    updateSummary.textContent = UPDATE_DOTS[updateDotsIndex];
+  }, UPDATE_DOTS_INTERVAL_MS);
+}
+
 function renderUpdate(state: UpdateState | null): void {
+  stopUpdateDots();
   updateState = state;
   updateButton.dataset.tone = "";
   updateButton.title = "";
@@ -225,8 +248,8 @@ function renderUpdate(state: UpdateState | null): void {
       updateSummary.textContent = "";
       break;
     case "checking":
-      updateLabel.textContent = "Проверяю обновления…";
-      updateSummary.textContent = "";
+      updateLabel.textContent = "Проверить обновление";
+      startUpdateDots();
       updateButton.disabled = true;
       break;
     case "available":

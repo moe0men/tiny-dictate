@@ -29,3 +29,14 @@ src-tauri/resources/models/*
 
 # Local deliverables and staging; release assets are built by GitHub Actions.
 artifacts/
+
+# Local secrets and credentials must never be committed.
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+.npmrc
+github_token.dat
+settings.json

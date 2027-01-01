@@ -59,10 +59,13 @@ interface Settings {
 type LaunchMode = "cmd" | "winr";
 
 interface CustomCommand {
+  id: string;
   title: string;
   phrase: string;
   action: string;
   mode: LaunchMode;
+  toggle: boolean;
+  action2: string;
   enabled: boolean;
 }
 
@@ -172,15 +175,19 @@ const commandsList = byId<HTMLDivElement>("commands-list");
 const commandAddButton = byId<HTMLButtonElement>("command-add");
 const commandForm = byId<HTMLFormElement>("command-form");
 const commandTitleInput = byId<HTMLInputElement>("command-title");
-const commandPhraseInput = byId<HTMLInputElement>("command-phrase");
+const commandPhraseInput = byId<HTMLTextAreaElement>("command-phrase");
 const commandActionInput = byId<HTMLInputElement>("command-action");
+const commandAction2Field = byId<HTMLElement>("command-action2-field");
+const commandAction2Input = byId<HTMLInputElement>("command-action2");
 const commandFormError = byId<HTMLParagraphElement>("command-form-error");
 const commandCancelButton = byId<HTMLButtonElement>("command-cancel");
 const commandModeButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-command-mode]"),
 );
-const voicePhraseForm = byId<HTMLFormElement>("voice-phrase-form");
-const voicePhrasesInput = byId<HTMLInputElement>("voice-phrases-input");
+const commandToggleButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-command-toggle]"),
+);
+const voicePhrasesInput = byId<HTMLTextAreaElement>("voice-phrases-input");
 const voicePhraseError = byId<HTMLParagraphElement>("voice-phrase-error");
 
 const viewRoots: Record<View, HTMLElement> = {
@@ -208,12 +215,15 @@ let autostartEnabled = false;
 let customCommands: CustomCommand[] = [];
 let editingCommand: number | null = null;
 let editingMode: LaunchMode = "cmd";
+let editingToggle = false;
+let voiceSaveInFlight: Promise<boolean> | null = null;
 let pendingDeleteCommand: number | null = null;
 let updateDotsTimer: number | null = null;
 let updateDotsIndex = 0;
 
 const UPDATE_DOTS = [".", "..", "...", ""] as const;
 const UPDATE_DOTS_INTERVAL_MS = 300;
+const PHRASE_FIELD_MAX_HEIGHT = 132;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -477,6 +487,7 @@ function applySettings(next: Settings): void {
     : "Выключен";
   if (activeView !== "voice" || document.activeElement !== voicePhrasesInput) {
     voicePhrasesInput.value = next.voice_activation_phrases;
+    autoGrowPhraseField(voicePhrasesInput);
   }
   const microphone = next.microphone ?? "Системный по умолчанию";
   summaryMicrophone.textContent = microphone;
@@ -510,7 +521,7 @@ function setVoicePhraseError(message: string | null): void {
 }
 
 function setCommandFieldInvalid(
-  input: HTMLInputElement,
+  input: HTMLInputElement | HTMLTextAreaElement,
   invalid: boolean,
 ): void {
   if (invalid) {
@@ -518,6 +529,25 @@ function setCommandFieldInvalid(
   } else {
     input.removeAttribute("aria-invalid");
   }
+}
+
+function newCommandId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `cmd-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function autoGrowPhraseField(textarea: HTMLTextAreaElement): void {
+  if (textarea.offsetParent === null) {
+    return;
+  }
+  textarea.style.height = "auto";
+  const border = textarea.offsetHeight - textarea.clientHeight;
+  const contentHeight = textarea.scrollHeight + border;
+  const height = Math.min(contentHeight, PHRASE_FIELD_MAX_HEIGHT);
+  textarea.style.height = `${height}px`;
+  textarea.style.overflowY = contentHeight > PHRASE_FIELD_MAX_HEIGHT ? "auto" : "hidden";
 }
 
 function updateCommandModeOptions(): void {
@@ -529,6 +559,17 @@ function updateCommandModeOptions(): void {
     editingMode === "winr"
       ? "quattro://connect"
       : 'start "" "C:\\Program Files\\Mozilla Firefox\\firefox.exe"';
+  commandAction2Input.placeholder =
+    editingMode === "winr" ? "Например, отключить VPN" : "Например, выключить VPN";
+}
+
+function updateCommandToggleOptions(): void {
+  for (const button of commandToggleButtons) {
+    const selected = (button.dataset.commandToggle === "toggle") === editingToggle;
+    button.setAttribute("aria-pressed", String(selected));
+  }
+  commandAction2Field.hidden = !editingToggle;
+  commandAction2Input.required = editingToggle;
 }
 
 function renderCommandsSummary(): void {
@@ -592,6 +633,12 @@ function renderCommands(): void {
     phrase.textContent = `«${command.phrase}»`;
     phrase.title = command.phrase;
     copy.append(title, phrase);
+    if (command.toggle) {
+      const kind = document.createElement("span");
+      kind.className = "command-kind";
+      kind.textContent = "Переключатель";
+      copy.append(kind);
+    }
 
     const toggle = document.createElement("button");
     toggle.type = "button";
@@ -632,12 +679,17 @@ function openCommandEditor(index: number | null): void {
   commandTitleInput.value = command?.title ?? "";
   commandPhraseInput.value = command?.phrase ?? "";
   commandActionInput.value = command?.action ?? "";
+  commandAction2Input.value = command?.action2 ?? "";
   editingMode = command?.mode ?? "cmd";
+  editingToggle = command?.toggle ?? false;
   updateCommandModeOptions();
+  updateCommandToggleOptions();
   setCommandFormError(null);
   setCommandFieldInvalid(commandPhraseInput, false);
   setCommandFieldInvalid(commandActionInput, false);
+  setCommandFieldInvalid(commandAction2Input, false);
   navigate("command-edit");
+  autoGrowPhraseField(commandPhraseInput);
   commandTitleInput.focus({ preventScroll: true });
 }
 
@@ -700,6 +752,7 @@ async function duplicateCommand(index: number): Promise<void> {
   const title = command.title || command.phrase;
   const copy: CustomCommand = {
     ...command,
+    id: newCommandId(),
     title: `${title} (копия)`,
   };
   const next = [
@@ -717,25 +770,46 @@ async function duplicateCommand(index: number): Promise<void> {
   navigate("commands", true);
 }
 
-async function submitVoicePhrases(): Promise<void> {
-  if (!settings || savingSettings) {
-    return;
+async function flushVoicePhrases(): Promise<boolean> {
+  if (voiceSaveInFlight) {
+    return voiceSaveInFlight;
+  }
+  if (!settings) {
+    return false;
   }
   setVoicePhraseError(null);
   const value = voicePhrasesInput.value.trim();
   if (value === settings.voice_activation_phrases) {
-    return;
+    return true;
+  }
+  if (savingSettings) {
+    setVoicePhraseError("Дождитесь сохранения предыдущих изменений.");
+    return false;
   }
   setLocalError(null);
-  const error = await saveSettings({
-    ...settings,
-    voice_activation_phrases: value,
-  });
-  if (error) {
-    setVoicePhraseError(error);
-    return;
+  const run = (async () => {
+    const error = await saveSettings({
+      ...settings!,
+      voice_activation_phrases: value,
+    });
+    if (error) {
+      setVoicePhraseError(error);
+      voicePhrasesInput.value = value;
+      autoGrowPhraseField(voicePhrasesInput);
+      return false;
+    }
+    if (document.activeElement !== voicePhrasesInput) {
+      voicePhrasesInput.value = settings?.voice_activation_phrases ?? "";
+      autoGrowPhraseField(voicePhrasesInput);
+    }
+    return true;
+  })();
+  voiceSaveInFlight = run;
+  try {
+    return await run;
+  } finally {
+    voiceSaveInFlight = null;
   }
-  voicePhrasesInput.value = settings?.voice_activation_phrases ?? "";
 }
 
 async function submitCommandForm(): Promise<void> {
@@ -745,8 +819,10 @@ async function submitCommandForm(): Promise<void> {
   setCommandFormError(null);
   setCommandFieldInvalid(commandPhraseInput, false);
   setCommandFieldInvalid(commandActionInput, false);
+  setCommandFieldInvalid(commandAction2Input, false);
   const phrase = commandPhraseInput.value.trim();
   const action = commandActionInput.value.trim();
+  const action2 = commandAction2Input.value.trim();
   if (!phrase || !/[\p{L}\p{N}]/u.test(phrase)) {
     setCommandFormError("Укажите хотя бы одну фразу команды.");
     setCommandFieldInvalid(commandPhraseInput, true);
@@ -759,13 +835,22 @@ async function submitCommandForm(): Promise<void> {
     commandActionInput.focus();
     return;
   }
+  if (editingToggle && !action2) {
+    setCommandFormError("Укажите второе действие для переключателя.");
+    setCommandFieldInvalid(commandAction2Input, true);
+    commandAction2Input.focus();
+    return;
+  }
   const existing =
     editingCommand === null ? null : customCommands[editingCommand] ?? null;
   const command: CustomCommand = {
+    id: existing?.id || newCommandId(),
     title: commandTitleInput.value.trim(),
     phrase,
     action,
+    action2: editingToggle ? action2 : "",
     mode: editingMode,
+    toggle: editingToggle,
     enabled: existing?.enabled ?? true,
   };
   const next =
@@ -852,6 +937,7 @@ function navigate(view: View, focus = false): void {
   if (view === "voice") {
     voicePhrasesInput.value = settings?.voice_activation_phrases ?? "";
     setVoicePhraseError(null);
+    autoGrowPhraseField(voicePhrasesInput);
   }
   if (view === "commands") {
     editingCommand = null;
@@ -1031,6 +1117,16 @@ async function submitHotkey(value: string): Promise<void> {
   }
 }
 
+async function chooseOptionAfterVoiceSave(option: HTMLButtonElement): Promise<void> {
+  if (voiceSaveInFlight) {
+    await voiceSaveInFlight;
+  }
+  if (savingSettings) {
+    return;
+  }
+  await chooseOption(option);
+}
+
 async function refreshAll(): Promise<void> {
   setLocalError(null);
   try {
@@ -1080,6 +1176,9 @@ async function refreshAll(): Promise<void> {
 }
 
 async function onTrayOpened(): Promise<void> {
+  if (activeView === "voice") {
+    await flushVoicePhrases();
+  }
   editingCommand = null;
   pendingDeleteCommand = null;
   setCommandFormError(null);
@@ -1087,15 +1186,28 @@ async function onTrayOpened(): Promise<void> {
   await refreshAll();
 }
 
-backButton.addEventListener("click", () => {
-  if (!savingSettings) {
-    if (activeView === "command-edit") {
-      editingCommand = null;
-      navigate("commands", true);
-    } else {
-      navigate("main", true);
+async function goBack(): Promise<void> {
+  if (activeView === "voice") {
+    if (savingSettings && !voiceSaveInFlight) {
+      return;
+    }
+    if (!(await flushVoicePhrases())) {
+      return;
     }
   }
+  if (savingSettings) {
+    return;
+  }
+  if (activeView === "command-edit") {
+    editingCommand = null;
+    navigate("commands", true);
+  } else {
+    navigate("main", true);
+  }
+}
+
+backButton.addEventListener("click", () => {
+  void goBack();
 });
 
 exitButton.addEventListener("click", () => {
@@ -1166,8 +1278,8 @@ menuContent.addEventListener("click", (event) => {
     return;
   }
   const option = target.closest<HTMLButtonElement>(".option[data-setting]");
-  if (option && !savingSettings) {
-    void chooseOption(option);
+  if (option) {
+    void chooseOptionAfterVoiceSave(option);
   }
 });
 
@@ -1235,10 +1347,23 @@ for (const button of commandModeButtons) {
   });
 }
 
+for (const button of commandToggleButtons) {
+  button.addEventListener("click", () => {
+    if (savingSettings) {
+      return;
+    }
+    editingToggle = button.dataset.commandToggle === "toggle";
+    updateCommandToggleOptions();
+    setCommandFieldInvalid(commandAction2Input, false);
+    setCommandFormError(null);
+  });
+}
+
 for (const input of [
   commandTitleInput,
   commandPhraseInput,
   commandActionInput,
+  commandAction2Input,
 ]) {
   input.addEventListener("input", () => {
     setCommandFieldInvalid(input, false);
@@ -1246,13 +1371,23 @@ for (const input of [
   });
 }
 
-voicePhraseForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  void submitVoicePhrases();
+commandPhraseInput.addEventListener("input", () => {
+  autoGrowPhraseField(commandPhraseInput);
 });
 
 voicePhrasesInput.addEventListener("input", () => {
   setVoicePhraseError(null);
+  autoGrowPhraseField(voicePhrasesInput);
+});
+
+voicePhrasesInput.addEventListener("blur", () => {
+  void flushVoicePhrases();
+});
+
+window.addEventListener("blur", () => {
+  if (activeView === "voice") {
+    void flushVoicePhrases();
+  }
 });
 
 window.addEventListener(
@@ -1302,6 +1437,14 @@ window.addEventListener(
         void invoke("hide_tray_menu").catch((error) => {
           setLocalError(errorText(error));
         });
+      } else if (activeView === "voice") {
+        void (async () => {
+          if (await flushVoicePhrases()) {
+            if (!savingSettings) {
+              navigate("main", true);
+            }
+          }
+        })();
       } else if (activeView === "command-edit") {
         editingCommand = null;
         navigate("commands", true);

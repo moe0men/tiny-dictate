@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager, State, WindowEvent};
 
-use crate::custom_commands::CustomCommand;
+use crate::custom_commands::{CustomCommand, ToggleStates};
 use crate::dictation::ModelPaths;
 use crate::hotkey::HotkeySpec;
 use crate::settings::Settings;
@@ -88,6 +88,7 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
         config_dir,
         settings: Mutex::new(settings.clone()),
         custom_commands: Mutex::new(commands),
+        command_toggles: Mutex::new(ToggleStates::default()),
         status: Mutex::new(AppStatus::loading()),
         control: Mutex::new(()),
         settings_edit: Mutex::new(()),
@@ -359,6 +360,10 @@ fn set_custom_commands(
     let _edit = lock(&shared.commands_edit);
     let normalized = custom_commands::validate(commands)?;
     custom_commands::save(&shared.config_dir, &normalized)?;
+    {
+        let current = lock(&shared.custom_commands);
+        lock(&shared.command_toggles).retain_matching(&current, &normalized);
+    }
     *lock(&shared.custom_commands) = normalized.clone();
     Ok(normalized)
 }

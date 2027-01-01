@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::custom_commands::CustomCommand;
+use crate::custom_commands::{CustomCommand, ToggleStates};
 use crate::dictation::WorkerCmd;
 use crate::hotkey::Registration as HotkeyRegistration;
 use crate::settings::Settings;
@@ -76,6 +76,8 @@ pub struct AppShared {
     pub settings: Mutex<Settings>,
     /// User-defined voice commands loaded from `custom_commands.json`.
     pub custom_commands: Mutex<Vec<CustomCommand>>,
+    /// In-memory toggle state for commands; resets on every app start.
+    pub command_toggles: Mutex<ToggleStates>,
     pub status: Mutex<AppStatus>,
     /// Serializes start/stop transitions from the hotkey thread and the UI.
     pub control: Mutex<()>,

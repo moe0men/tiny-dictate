@@ -604,8 +604,15 @@ body {
   overflow-wrap: anywhere;
 }
 
+.command-kind {
+  color: var(--menu-accent);
+  font-size: 11px;
+  line-height: 15px;
+}
+
 .command-card[data-disabled="true"] .command-title,
-.command-card[data-disabled="true"] .command-phrase {
+.command-card[data-disabled="true"] .command-phrase,
+.command-card[data-disabled="true"] .command-kind {
   color: var(--menu-faint);
 }
 
@@ -746,11 +753,6 @@ body {
   padding: 10px 10px 0;
 }
 
-.voice-phrase-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
 .command-field {
   display: flex;
   min-width: 0;
@@ -771,6 +773,12 @@ body {
   font-size: 13px;
   line-height: 18px;
   user-select: text;
+}
+
+.phrase-input {
+  display: block;
+  resize: none;
+  overflow-y: hidden;
 }
 
 .text-input::placeholder {

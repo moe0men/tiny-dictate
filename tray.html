@@ -248,25 +248,22 @@
             <p class="menu-note voice-note" id="voice-phrase-note">
               Перечислите фразы через запятую. Приложение слушает микрофон, пока открыто, и запускает запись после любой из них. Во время записи прослушивание приостанавливается. Если оставить поле пустым, будет работать «диктофон».
             </p>
-            <form id="voice-phrase-form" class="voice-phrase-form" novalidate>
+            <div class="voice-phrase-form">
               <label class="command-field">
                 <span class="field-caption">Фразы активации</span>
-                <input
+                <textarea
                   id="voice-phrases-input"
-                  class="text-input"
-                  type="text"
-                  maxlength="300"
+                  class="text-input phrase-input"
+                  rows="1"
+                  maxlength="600"
                   placeholder="джаревис, алиса"
                   autocomplete="off"
                   spellcheck="false"
                   aria-describedby="voice-phrase-note voice-phrase-error"
-                />
+                ></textarea>
               </label>
               <p id="voice-phrase-error" class="form-error" role="alert" hidden></p>
-              <div class="voice-phrase-actions">
-                <button id="voice-phrase-save" class="primary-button" type="submit">Сохранить</button>
-              </div>
-            </form>
+            </div>
           </div>
 
           <div class="view" id="view-microphone" hidden>
@@ -569,17 +566,17 @@
               </label>
               <label class="command-field">
                 <span class="field-caption">Фраза</span>
-                <input
+                <textarea
                   id="command-phrase"
-                  class="text-input"
-                  type="text"
+                  class="text-input phrase-input"
+                  rows="1"
                   maxlength="600"
                   placeholder="открой браузер, запусти firefox"
                   autocomplete="off"
                   spellcheck="false"
                   required
                   aria-describedby="command-form-note command-form-error"
-                />
+                ></textarea>
               </label>
               <div class="command-field">
                 <span class="field-caption" id="command-mode-label">Способ запуска</span>
@@ -606,6 +603,31 @@
                   </button>
                 </div>
               </div>
+              <div class="command-field">
+                <span class="field-caption" id="command-toggle-label">Режим</span>
+                <div
+                  class="mode-options"
+                  role="group"
+                  aria-labelledby="command-toggle-label"
+                >
+                  <button
+                    class="mode-option"
+                    type="button"
+                    data-command-toggle="normal"
+                    aria-pressed="true"
+                  >
+                    Обычная
+                  </button>
+                  <button
+                    class="mode-option"
+                    type="button"
+                    data-command-toggle="toggle"
+                    aria-pressed="false"
+                  >
+                    Переключатель
+                  </button>
+                </div>
+              </div>
               <label class="command-field">
                 <span class="field-caption">Действие</span>
                 <input
@@ -620,8 +642,21 @@
                   aria-describedby="command-form-note command-form-error"
                 />
               </label>
+              <label class="command-field" id="command-action2-field" hidden>
+                <span class="field-caption">Действие 2</span>
+                <input
+                  id="command-action2"
+                  class="text-input command-action-input"
+                  type="text"
+                  maxlength="2000"
+                  placeholder="Например, выключить VPN"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-describedby="command-form-note command-form-error"
+                />
+              </label>
               <p class="menu-note command-form-note" id="command-form-note">
-                Несколько фраз разделяйте запятой: «открой браузер, запусти firefox». Регистр, знаки препинания и разница между «ё» и «е» не важны. «Команда cmd» выполняет строку через cmd /C. «Как в Win+R» запускает её как команду из окна «Выполнить»: подходит для quattro://connect, ссылок и программ.
+                Несколько фраз разделяйте запятой: «открой браузер, запусти firefox». Регистр, знаки препинания и разница между «ё» и «е» не важны. «Команда cmd» выполняет строку через cmd /C. «Как в Win+R» запускает её как команду из окна «Выполнить»: подходит для quattro://connect, ссылок и программ. «Переключатель» чередует «Действие» и «Действие 2» при каждом срабатывании; состояние хранится до перезапуска приложения.
               </p>
               <p id="command-form-error" class="form-error" role="alert" hidden></p>
               <div class="command-form-actions">

@@ -557,13 +557,21 @@ fn finish_custom_command(shared: &AppShared, live: &mut LiveSession<'_>, command
     if let Err(error) = overlay::hide_overlay(&shared.app) {
         eprintln!("overlay: {error}");
     }
-    match custom_commands::run_action(&command.action, command.mode) {
-        Ok(()) => set_status(
-            shared,
-            Phase::Idle,
-            Some(format!("Команда «{}» запущена", command.title)),
-            false,
-        ),
+    let (action, second) = {
+        let toggles = lock(&shared.command_toggles);
+        let (action, second) = toggles.next_action(command);
+        (action.to_owned(), second)
+    };
+    match custom_commands::run_action(&action, command.mode) {
+        Ok(()) => {
+            lock(&shared.command_toggles).record(command, second);
+            set_status(
+                shared,
+                Phase::Idle,
+                Some(format!("Команда «{}» запущена", command.title)),
+                false,
+            );
+        }
         Err(error) => set_status(
             shared,
             Phase::Error,

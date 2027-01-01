@@ -10,6 +10,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,9 +19,31 @@ use crate::translation::phrase_tokens;
 
 const COMMANDS_FILE: &str = "custom_commands.json";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 fn default_enabled() -> bool {
     true
+}
+
+fn new_command_id() -> String {
+    format!(
+        "cmd-{}-{}",
+        std::process::id(),
+        NEXT_ID.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+fn ensure_unique_id(id: &mut String, seen: &mut HashSet<String>) {
+    if id.is_empty() || seen.contains(id) {
+        loop {
+            let candidate = new_command_id();
+            if !seen.contains(&candidate) {
+                *id = candidate;
+                break;
+            }
+        }
+    }
+    seen.insert(id.clone());
 }
 
 /// How the configured action is started.
@@ -37,6 +60,10 @@ pub enum LaunchMode {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomCommand {
+    /// Stable identifier for the in-memory toggle state. Assigned when a
+    /// command is created or loaded without one.
+    #[serde(default)]
+    pub id: String,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -45,6 +72,12 @@ pub struct CustomCommand {
     pub action: String,
     #[serde(default)]
     pub mode: LaunchMode,
+    /// When set, the command alternates between `action` and `action2` on
+    /// successive triggers. The state lives in memory until the app exits.
+    #[serde(default)]
+    pub toggle: bool,
+    #[serde(default)]
+    pub action2: String,
     #[serde(default = "default_enabled")]
     pub enabled: bool,
 }
@@ -68,9 +101,11 @@ pub enum CommandState {
 }
 
 fn normalize_one(mut command: CustomCommand) -> CustomCommand {
+    command.id = command.id.trim().to_owned();
     command.title = command.title.trim().to_owned();
     command.phrase = command.phrase.trim().to_owned();
     command.action = command.action.trim().to_owned();
+    command.action2 = command.action2.trim().to_owned();
     command
 }
 
@@ -93,13 +128,18 @@ fn variant_key(variant: &str) -> String {
 /// # Errors
 ///
 /// Returns a message when a phrase or action is empty or a phrase has no
-/// letters or digits. Repeated phrases inside one command are saved once.
-/// Separate commands may share a phrase; the first enabled command wins.
+/// letters or digits, or when a toggling command has no second action.
+/// Repeated phrases inside one command are saved once. Separate commands may
+/// share a phrase; the first enabled command wins.
 pub fn validate(commands: Vec<CustomCommand>) -> Result<Vec<CustomCommand>, String> {
     let mut normalized = Vec::with_capacity(commands.len());
+    let mut seen_ids = HashSet::new();
     for command in commands.into_iter().map(normalize_one) {
         if command.action.is_empty() {
             return Err("Укажите действие команды.".to_owned());
+        }
+        if command.toggle && command.action2.is_empty() {
+            return Err("Укажите второе действие для режима «Переключатель».".to_owned());
         }
         let mut kept = Vec::new();
         let mut local = HashSet::new();
@@ -117,6 +157,10 @@ pub fn validate(commands: Vec<CustomCommand>) -> Result<Vec<CustomCommand>, Stri
             return Err("Укажите хотя бы одну фразу команды: буквы или цифры.".to_owned());
         }
         let mut command = command;
+        ensure_unique_id(&mut command.id, &mut seen_ids);
+        if !command.toggle {
+            command.action2.clear();
+        }
         command.phrase = kept.join(", ");
         if command.title.is_empty() {
             command.title = kept[0].clone();
@@ -128,6 +172,7 @@ pub fn validate(commands: Vec<CustomCommand>) -> Result<Vec<CustomCommand>, Stri
 
 fn sanitize(commands: Vec<CustomCommand>) -> Vec<CustomCommand> {
     let mut result = Vec::with_capacity(commands.len());
+    let mut seen_ids = HashSet::new();
     for command in commands.into_iter().map(normalize_one) {
         if command.action.is_empty() {
             eprintln!(
@@ -158,6 +203,16 @@ fn sanitize(commands: Vec<CustomCommand>) -> Vec<CustomCommand> {
             continue;
         }
         let mut command = command;
+        ensure_unique_id(&mut command.id, &mut seen_ids);
+        if !command.toggle {
+            command.action2.clear();
+        } else if command.action2.is_empty() {
+            eprintln!(
+                "commands: ignoring toggle mode without a second action «{}»",
+                command.title.trim()
+            );
+            command.toggle = false;
+        }
         command.phrase = kept.join(", ");
         if command.title.is_empty() {
             command.title = kept[0].clone();
@@ -165,6 +220,58 @@ fn sanitize(commands: Vec<CustomCommand>) -> Vec<CustomCommand> {
         result.push(command);
     }
     result
+}
+
+/// In-memory flip state for toggling commands. It is intentionally not saved
+/// to disk: after restarting the app the first action runs again.
+#[derive(Debug, Default)]
+pub struct ToggleStates {
+    flipped: HashSet<String>,
+}
+
+impl ToggleStates {
+    /// Returns the action for the next trigger and whether it is the second
+    /// one. Normal commands always use their single action.
+    #[must_use]
+    pub fn next_action<'a>(&self, command: &'a CustomCommand) -> (&'a str, bool) {
+        if command.toggle && self.flipped.contains(&command.id) {
+            (&command.action2, true)
+        } else {
+            (&command.action, false)
+        }
+    }
+
+    /// Records a successful launch: after the first action the next trigger
+    /// runs the second one, and after the second it returns to the first.
+    pub fn record(&mut self, command: &CustomCommand, second: bool) {
+        if !command.toggle || command.id.is_empty() {
+            return;
+        }
+        if second {
+            self.flipped.remove(&command.id);
+        } else {
+            self.flipped.insert(command.id.clone());
+        }
+    }
+
+    /// Drops state for removed commands and resets it when a command's
+    /// behavior changed. Renaming or enabling/disabling keeps the state.
+    pub fn retain_matching(&mut self, old: &[CustomCommand], new: &[CustomCommand]) {
+        self.flipped.retain(|id| {
+            let Some(previous) = old.iter().find(|command| command.id == *id) else {
+                return false;
+            };
+            let Some(current) = new.iter().find(|command| command.id == *id) else {
+                return false;
+            };
+            previous.toggle
+                && current.toggle
+                && previous.phrase == current.phrase
+                && previous.action == current.action
+                && previous.action2 == current.action2
+                && previous.mode == current.mode
+        });
+    }
 }
 
 /// Loads commands from `custom_commands.json`; a missing or invalid file means
@@ -382,10 +489,13 @@ mod tests {
 
     fn command(phrase: &str, action: &str) -> CustomCommand {
         CustomCommand {
+            id: String::new(),
             title: String::new(),
             phrase: phrase.to_owned(),
             action: action.to_owned(),
             mode: LaunchMode::Cmd,
+            toggle: false,
+            action2: String::new(),
             enabled: true,
         }
     }
@@ -530,10 +640,13 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
 
         let commands = vec![CustomCommand {
+            id: "cmd-firefox".to_owned(),
             title: "Firefox".to_owned(),
             phrase: "открой браузер, запусти firefox".to_owned(),
             action: "start \"\" \"C:\\Program Files\\Mozilla Firefox\\firefox.exe\"".to_owned(),
             mode: LaunchMode::WinR,
+            toggle: false,
+            action2: String::new(),
             enabled: true,
         }];
         save(&dir, &commands)?;
@@ -554,6 +667,71 @@ mod tests {
         assert!(sanitized[0].enabled);
         assert_eq!(sanitized[0].title, "открой firefox");
         assert_eq!(sanitized[0].mode, LaunchMode::Cmd);
+        assert!(!sanitized[0].toggle);
+        assert!(sanitized[0].action2.is_empty());
+        assert!(!sanitized[0].id.is_empty());
+    }
+
+    #[test]
+    fn toggle_mode_requires_a_second_action_and_normal_mode_clears_it() {
+        let mut toggling = command("включи vpn", "vpn on");
+        toggling.toggle = true;
+        assert!(validate(vec![toggling.clone()]).is_err());
+
+        toggling.action2 = "  vpn off  ".to_owned();
+        let normalized = validate(vec![toggling]).expect("toggle with two actions is valid");
+        assert!(normalized[0].toggle);
+        assert_eq!(normalized[0].action2, "vpn off");
+
+        let mut normal = command("открой блокнот", "notepad.exe");
+        normal.action2 = "stale".to_owned();
+        let normalized = validate(vec![normal]).expect("normal command is valid");
+        assert!(!normalized[0].toggle);
+        assert!(normalized[0].action2.is_empty());
+    }
+
+    #[test]
+    fn toggling_alternates_actions_and_shares_one_state_per_command() {
+        let mut vpn = command("включи vpn, переключи vpn", "vpn on");
+        vpn.id = "vpn".to_owned();
+        vpn.toggle = true;
+        vpn.action2 = "vpn off".to_owned();
+        let mut states = ToggleStates::default();
+
+        assert_eq!(states.next_action(&vpn), ("vpn on", false));
+        states.record(&vpn, false);
+        assert_eq!(states.next_action(&vpn), ("vpn off", true));
+        states.record(&vpn, true);
+        assert_eq!(states.next_action(&vpn), ("vpn on", false));
+
+        let browser = command("открой firefox", "start firefox");
+        assert_eq!(states.next_action(&browser), ("start firefox", false));
+    }
+
+    #[test]
+    fn toggle_state_resets_when_the_command_behavior_changes() {
+        let mut original = command("включи vpn", "vpn on");
+        original.id = "vpn".to_owned();
+        original.toggle = true;
+        original.action2 = "vpn off".to_owned();
+        let mut states = ToggleStates::default();
+        states.record(&original, false);
+        assert!(states.next_action(&original).1);
+
+        let mut renamed = original.clone();
+        renamed.title = "VPN".to_owned();
+        renamed.enabled = false;
+        states.retain_matching(&[original.clone()], &[renamed.clone()]);
+        assert!(states.next_action(&renamed).1);
+
+        let mut edited = renamed;
+        edited.action2 = "vpn disconnect".to_owned();
+        states.retain_matching(&[original.clone()], &[edited.clone()]);
+        assert_eq!(states.next_action(&edited), ("vpn on", false));
+
+        states.record(&original, false);
+        states.retain_matching(&[original], &[]);
+        assert!(states.flipped.is_empty());
     }
 
     #[test]

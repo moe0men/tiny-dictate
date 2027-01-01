@@ -54,7 +54,7 @@ pub enum LaunchMode {
     #[default]
     Cmd,
     /// Like Win+R: hands the whole string to the Windows shell, which resolves
-    /// URI protocols such as `quattro://connect`.
+    /// URI protocols such as `vpn://connect`.
     WinR,
 }
 

@@ -557,7 +557,7 @@ function updateCommandModeOptions(): void {
   }
   commandActionInput.placeholder =
     editingMode === "winr"
-      ? "quattro://connect"
+      ? "vpn://connect"
       : 'start "" "C:\\Program Files\\Mozilla Firefox\\firefox.exe"';
   commandAction2Input.placeholder =
     editingMode === "winr" ? "Например, отключить VPN" : "Например, выключить VPN";

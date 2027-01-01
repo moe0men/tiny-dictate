@@ -27,6 +27,7 @@ const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/moe0men/tiny-dictate/releases/latest";
 const HELPER_FLAG: &str = "--apply-portable-update";
 const AUTO_CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
+const PERIODIC_CHECK_INTERVAL: Duration = Duration::from_secs(3 * 60 * 60);
 const MAX_UPDATE_ENTRIES: usize = 4096;
 const MAX_UPDATE_UNPACKED_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -148,10 +149,14 @@ fn mark_checked() {
 /// Starts a background check when the tray menu is opened, at most once per
 /// ten minutes. An already found update is kept visible until it is installed.
 pub fn auto_check(shared: &Arc<AppShared>) {
-    {
+    automatic_check(shared, Some(AUTO_CHECK_INTERVAL));
+}
+
+fn automatic_check(shared: &Arc<AppShared>, min_interval: Option<Duration>) {
+    if let Some(interval) = min_interval {
         let last = lock(&LAST_CHECK);
         if let Some(at) = *last
-            && at.elapsed() < AUTO_CHECK_INTERVAL
+            && at.elapsed() < interval
         {
             return;
         }
@@ -167,6 +172,22 @@ pub fn auto_check(shared: &Arc<AppShared>) {
         return;
     }
     request_check(shared, false);
+}
+
+/// Starts a detached background timer that checks for updates every three
+/// hours while the app is running. The first tick is three hours after
+/// startup. Unlike the tray-menu check, the timer is not throttled by the
+/// ten-minute menu interval.
+pub fn spawn_periodic_check(shared: Arc<AppShared>) -> std::io::Result<()> {
+    thread::Builder::new()
+        .name("tiny-dictate-update-timer".to_owned())
+        .spawn(move || {
+            loop {
+                thread::sleep(PERIODIC_CHECK_INTERVAL);
+                automatic_check(&shared, None);
+            }
+        })
+        .map(|_| ())
 }
 
 /// Starts an update check in a background thread. Repeated requests while an
@@ -844,6 +865,12 @@ mod tests {
         assert!((0, 10, 0) > (0, 9, 9));
         assert_eq!(version_from_tag("v0.5.0").as_deref(), Some("0.5.0"));
         assert!(version_from_tag("nightly").is_none());
+    }
+
+    #[test]
+    fn checks_background_updates_every_three_hours() {
+        assert_eq!(PERIODIC_CHECK_INTERVAL, Duration::from_secs(10_800));
+        assert_eq!(AUTO_CHECK_INTERVAL, Duration::from_secs(600));
     }
 
     #[test]

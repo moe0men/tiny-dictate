@@ -179,7 +179,7 @@ fn position_menu(window: &WebviewWindow, cursor_x: f64, cursor_y: f64) -> Result
         .map_err(|error| format!("не удалось узнать масштаб экрана: {error}"))?;
     let work = work_area()?;
     let margin = (10.0 * scale).round() as i32;
-    let gap = (14.0 * scale).round() as i32;
+    let gap = (20.0 * scale).round() as i32;
     let width = i32::try_from(size.width).map_err(|_| "панель слишком широкая".to_owned())?;
     let height = i32::try_from(size.height).map_err(|_| "панель слишком высокая".to_owned())?;
 

@@ -125,6 +125,10 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
         Err(error) => set_status(&shared, Phase::Error, Some(error), false),
     }
 
+    if let Err(error) = update::spawn_periodic_check(shared.clone()) {
+        eprintln!("update timer: {error}");
+    }
+
     let spec = HotkeySpec::parse(&settings.hotkey).unwrap_or_default();
     if let Err(error) = hotkey::apply(&shared, &spec) {
         set_hotkey_error(&shared, Some(error));

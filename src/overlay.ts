@@ -22,6 +22,7 @@ interface Settings {
   glass_transparency: number;
   translation_enabled: boolean;
   voice_activation_enabled: boolean;
+  voice_activation_phrases: string;
 }
 
 interface AppStatus {

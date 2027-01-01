@@ -245,9 +245,28 @@
                 </svg>
               </button>
             </div>
-            <p class="menu-note voice-note">
-              Приложение слушает микрофон, пока открыто. Скажите «диктофон», и начнётся диктовка. Во время записи прослушивание приостанавливается. Фразу изменить нельзя.
+            <p class="menu-note voice-note" id="voice-phrase-note">
+              Перечислите фразы через запятую. Приложение слушает микрофон, пока открыто, и запускает запись после любой из них. Во время записи прослушивание приостанавливается. Если оставить поле пустым, будет работать «диктофон».
             </p>
+            <form id="voice-phrase-form" class="voice-phrase-form" novalidate>
+              <label class="command-field">
+                <span class="field-caption">Фразы активации</span>
+                <input
+                  id="voice-phrases-input"
+                  class="text-input"
+                  type="text"
+                  maxlength="300"
+                  placeholder="джаревис, алиса"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-describedby="voice-phrase-note voice-phrase-error"
+                />
+              </label>
+              <p id="voice-phrase-error" class="form-error" role="alert" hidden></p>
+              <div class="voice-phrase-actions">
+                <button id="voice-phrase-save" class="primary-button" type="submit">Сохранить</button>
+              </div>
+            </form>
           </div>
 
           <div class="view" id="view-microphone" hidden>
@@ -530,7 +549,7 @@
               aria-label="Кастомные команды"
             ></div>
             <p class="menu-note commands-note">
-              Фразу говорите в начале записи: после «диктофон» или старта с горячей клавиши либо по значку в трее. Само слово «диктофон» в настройку не добавляйте. Команда срабатывает сразу, без подтверждения, через cmd /C. Добавляйте только доверенные действия.
+              Фразу говорите в начале записи: после фразы активации или старта с горячей клавиши либо по значку в трее. Фразу активации в настройку команды не добавляйте. Команда срабатывает сразу, без подтверждения. Добавляйте только доверенные действия.
             </p>
           </div>
 
@@ -562,6 +581,31 @@
                   aria-describedby="command-form-note command-form-error"
                 />
               </label>
+              <div class="command-field">
+                <span class="field-caption" id="command-mode-label">Способ запуска</span>
+                <div
+                  class="mode-options"
+                  role="group"
+                  aria-labelledby="command-mode-label"
+                >
+                  <button
+                    class="mode-option"
+                    type="button"
+                    data-command-mode="cmd"
+                    aria-pressed="true"
+                  >
+                    Команда cmd
+                  </button>
+                  <button
+                    class="mode-option"
+                    type="button"
+                    data-command-mode="winr"
+                    aria-pressed="false"
+                  >
+                    Как в Win+R
+                  </button>
+                </div>
+              </div>
               <label class="command-field">
                 <span class="field-caption">Действие</span>
                 <input
@@ -577,7 +621,7 @@
                 />
               </label>
               <p class="menu-note command-form-note" id="command-form-note">
-                Несколько фраз разделяйте запятой: «открой браузер, запусти firefox». Регистр, знаки препинания и разница между «ё» и «е» не важны. В «Действии» укажите одну строку для cmd /C, например start "" "C:\Program Files\Mozilla Firefox\firefox.exe".
+                Несколько фраз разделяйте запятой: «открой браузер, запусти firefox». Регистр, знаки препинания и разница между «ё» и «е» не важны. «Команда cmd» выполняет строку через cmd /C. «Как в Win+R» запускает её как команду из окна «Выполнить»: подходит для quattro://connect, ссылок и программ.
               </p>
               <p id="command-form-error" class="form-error" role="alert" hidden></p>
               <div class="command-form-actions">

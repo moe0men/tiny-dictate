@@ -11,7 +11,9 @@ use tinyasr::lid::Model as LanguageModel;
 use tinyasr::{Event, Models, Session};
 
 use crate::audio::{self, StreamResampler};
-use crate::custom_commands::{self, CommandState as CustomCommandState, CustomCommand};
+use crate::custom_commands::{
+    self, CommandMatcher, CommandState as CustomCommandState, CustomCommand,
+};
 use crate::inject::{self, SyncOutcome, Typist};
 use crate::overlay;
 use crate::state::{AppShared, Phase, TextUpdate, TranslationUpdate, emit_text, lock, set_status};
@@ -239,6 +241,7 @@ struct LiveSession<'a> {
     live_typing: bool,
     translation_mode: Option<Target>,
     custom_commands: Vec<CustomCommand>,
+    command_matcher: CommandMatcher,
 }
 
 enum LiveOutcome {
@@ -258,6 +261,7 @@ impl<'a> LiveSession<'a> {
         custom_commands: Vec<CustomCommand>,
     ) -> Self {
         let live_typing = typist.is_some();
+        let command_matcher = CommandMatcher::new(&custom_commands);
         Self {
             session,
             transcript: Transcript::default(),
@@ -267,6 +271,7 @@ impl<'a> LiveSession<'a> {
             live_typing,
             translation_mode: None,
             custom_commands,
+            command_matcher,
         }
     }
 
@@ -293,7 +298,7 @@ impl<'a> LiveSession<'a> {
             return LiveOutcome::Source(full);
         }
 
-        match custom_commands::detect(self.transcript.fragments(), &self.custom_commands) {
+        match self.command_matcher.detect(self.transcript.fragments()) {
             CustomCommandState::Matched(index) => match self.custom_commands.get(index).cloned() {
                 Some(command) => {
                     self.reset_output(shared);
@@ -552,7 +557,7 @@ fn finish_custom_command(shared: &AppShared, live: &mut LiveSession<'_>, command
     if let Err(error) = overlay::hide_overlay(&shared.app) {
         eprintln!("overlay: {error}");
     }
-    match custom_commands::run_action(&command.action) {
+    match custom_commands::run_action(&command.action, command.mode) {
         Ok(()) => set_status(
             shared,
             Phase::Idle,
@@ -822,7 +827,7 @@ fn record_session(
     }
     live.transcript.finish();
     if let CustomCommandState::Matched(index) =
-        custom_commands::detect(live.transcript.fragments(), &live.custom_commands)
+        live.command_matcher.detect(live.transcript.fragments())
         && let Some(command) = live.custom_commands.get(index).cloned()
     {
         finish_custom_command(shared, &mut live, &command);

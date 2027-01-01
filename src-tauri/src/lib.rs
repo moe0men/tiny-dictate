@@ -275,7 +275,8 @@ fn set_settings(shared: State<'_, Arc<AppShared>>, settings: Settings) -> Result
 
     *lock(&shared.settings) = normalized.clone();
     let voice_changed = previous.voice_activation_enabled != normalized.voice_activation_enabled
-        || previous.microphone != normalized.microphone;
+        || previous.microphone != normalized.microphone
+        || previous.voice_activation_phrases != normalized.voice_activation_phrases;
     if let Err(error) = overlay::configure(&shared.app, &normalized) {
         eprintln!("settings: cannot update the overlay: {error}");
     }
@@ -297,6 +298,7 @@ fn notify_wake(shared: &AppShared, settings: &Settings) {
         .send(WakeCmd::Configure {
             enabled: settings.voice_activation_enabled,
             microphone: settings.microphone.clone(),
+            phrases: wake::parse_wake_phrases(&settings.voice_activation_phrases),
         })
         .is_err()
     {

@@ -48,9 +48,12 @@ pub struct Settings {
     /// Translation is opt-in. When off, the trigger phrases are ignored and no
     /// translation pass or model loading happens.
     pub translation_enabled: bool,
-    /// While enabled, the local wake-word worker listens for «диктофон» and
-    /// starts dictation while the app is idle.
+    /// While enabled, the local wake worker listens for these comma-separated
+    /// phrases and starts dictation while the app is idle.
     pub voice_activation_enabled: bool,
+    /// Activation phrases shown in the settings panel. Empty values normalize
+    /// to «диктофон».
+    pub voice_activation_phrases: String,
 }
 
 impl Default for Settings {
@@ -64,6 +67,7 @@ impl Default for Settings {
             glass_transparency: DEFAULT_GLASS_TRANSPARENCY,
             translation_enabled: false,
             voice_activation_enabled: false,
+            voice_activation_phrases: crate::wake::DEFAULT_WAKE_PHRASE.to_owned(),
         }
     }
 }
@@ -85,6 +89,8 @@ impl Settings {
             .silence_timeout_secs
             .clamp(MIN_SILENCE_SECS, MAX_SILENCE_SECS);
         self.glass_transparency = self.glass_transparency.min(MAX_GLASS_TRANSPARENCY);
+        self.voice_activation_phrases =
+            crate::wake::normalize_wake_phrases(&self.voice_activation_phrases);
         self
     }
 
@@ -142,6 +148,7 @@ mod tests {
             glass_transparency: 200,
             translation_enabled: true,
             voice_activation_enabled: true,
+            voice_activation_phrases: " Джаревис, , алиса ".to_owned(),
         }
         .normalized();
 
@@ -153,6 +160,7 @@ mod tests {
         assert_eq!(settings.glass_transparency, MAX_GLASS_TRANSPARENCY);
         assert!(settings.translation_enabled);
         assert!(settings.voice_activation_enabled);
+        assert_eq!(settings.voice_activation_phrases, "Джаревис, алиса");
     }
 
     #[test]
@@ -176,6 +184,7 @@ mod tests {
         assert_eq!(settings.glass_transparency, DEFAULT_GLASS_TRANSPARENCY);
         assert!(!settings.translation_enabled);
         assert!(!settings.voice_activation_enabled);
+        assert_eq!(settings.voice_activation_phrases, "диктофон");
     }
 
     #[test]
@@ -187,6 +196,7 @@ mod tests {
         assert_eq!(settings.overlay, OverlayMode::Captions);
         assert!(!settings.translation_enabled);
         assert!(!settings.voice_activation_enabled);
+        assert_eq!(settings.voice_activation_phrases, "диктофон");
     }
 
     #[test]
@@ -204,6 +214,7 @@ mod tests {
             glass_transparency: 60,
             translation_enabled: true,
             voice_activation_enabled: true,
+            voice_activation_phrases: "Джаревис, Алиса".to_owned(),
         };
 
         settings.save(&dir)?;

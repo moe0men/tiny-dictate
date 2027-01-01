@@ -53,12 +53,16 @@ interface Settings {
   glass_transparency: number;
   translation_enabled: boolean;
   voice_activation_enabled: boolean;
+  voice_activation_phrases: string;
 }
+
+type LaunchMode = "cmd" | "winr";
 
 interface CustomCommand {
   title: string;
   phrase: string;
   action: string;
+  mode: LaunchMode;
   enabled: boolean;
 }
 
@@ -172,6 +176,12 @@ const commandPhraseInput = byId<HTMLInputElement>("command-phrase");
 const commandActionInput = byId<HTMLInputElement>("command-action");
 const commandFormError = byId<HTMLParagraphElement>("command-form-error");
 const commandCancelButton = byId<HTMLButtonElement>("command-cancel");
+const commandModeButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-command-mode]"),
+);
+const voicePhraseForm = byId<HTMLFormElement>("voice-phrase-form");
+const voicePhrasesInput = byId<HTMLInputElement>("voice-phrases-input");
+const voicePhraseError = byId<HTMLParagraphElement>("voice-phrase-error");
 
 const viewRoots: Record<View, HTMLElement> = {
   main: byId<HTMLElement>("view-main"),
@@ -197,6 +207,7 @@ let updateState: UpdateState | null = null;
 let autostartEnabled = false;
 let customCommands: CustomCommand[] = [];
 let editingCommand: number | null = null;
+let editingMode: LaunchMode = "cmd";
 let pendingDeleteCommand: number | null = null;
 let updateDotsTimer: number | null = null;
 let updateDotsIndex = 0;
@@ -464,6 +475,9 @@ function applySettings(next: Settings): void {
   summaryVoice.textContent = next.voice_activation_enabled
     ? "Включён"
     : "Выключен";
+  if (activeView !== "voice" || document.activeElement !== voicePhrasesInput) {
+    voicePhrasesInput.value = next.voice_activation_phrases;
+  }
   const microphone = next.microphone ?? "Системный по умолчанию";
   summaryMicrophone.textContent = microphone;
   summaryMicrophone.title = microphone;
@@ -490,6 +504,11 @@ function setCommandFormError(message: string | null): void {
   commandFormError.hidden = !message;
 }
 
+function setVoicePhraseError(message: string | null): void {
+  voicePhraseError.textContent = message ?? "";
+  voicePhraseError.hidden = !message;
+}
+
 function setCommandFieldInvalid(
   input: HTMLInputElement,
   invalid: boolean,
@@ -499,6 +518,17 @@ function setCommandFieldInvalid(
   } else {
     input.removeAttribute("aria-invalid");
   }
+}
+
+function updateCommandModeOptions(): void {
+  for (const button of commandModeButtons) {
+    const selected = button.dataset.commandMode === editingMode;
+    button.setAttribute("aria-pressed", String(selected));
+  }
+  commandActionInput.placeholder =
+    editingMode === "winr"
+      ? "quattro://connect"
+      : 'start "" "C:\\Program Files\\Mozilla Firefox\\firefox.exe"';
 }
 
 function renderCommandsSummary(): void {
@@ -586,6 +616,7 @@ function renderCommands(): void {
     } else {
       actions.append(
         commandButton("Изменить", "edit", index),
+        commandButton("Дублировать", "duplicate", index),
         commandButton("Удалить", "ask-delete", index, "danger"),
       );
     }
@@ -601,6 +632,8 @@ function openCommandEditor(index: number | null): void {
   commandTitleInput.value = command?.title ?? "";
   commandPhraseInput.value = command?.phrase ?? "";
   commandActionInput.value = command?.action ?? "";
+  editingMode = command?.mode ?? "cmd";
+  updateCommandModeOptions();
   setCommandFormError(null);
   setCommandFieldInvalid(commandPhraseInput, false);
   setCommandFieldInvalid(commandActionInput, false);
@@ -659,6 +692,52 @@ async function deleteCommand(index: number): Promise<void> {
   }
 }
 
+async function duplicateCommand(index: number): Promise<void> {
+  const command = customCommands[index];
+  if (!command) {
+    return;
+  }
+  const title = command.title || command.phrase;
+  const copy: CustomCommand = {
+    ...command,
+    title: `${title} (копия)`,
+  };
+  const next = [
+    ...customCommands.slice(0, index + 1),
+    copy,
+    ...customCommands.slice(index + 1),
+  ];
+  pendingDeleteCommand = null;
+  setLocalError(null);
+  const error = await saveCommands(next);
+  if (error) {
+    setLocalError(error);
+    return;
+  }
+  navigate("commands", true);
+}
+
+async function submitVoicePhrases(): Promise<void> {
+  if (!settings || savingSettings) {
+    return;
+  }
+  setVoicePhraseError(null);
+  const value = voicePhrasesInput.value.trim();
+  if (value === settings.voice_activation_phrases) {
+    return;
+  }
+  setLocalError(null);
+  const error = await saveSettings({
+    ...settings,
+    voice_activation_phrases: value,
+  });
+  if (error) {
+    setVoicePhraseError(error);
+    return;
+  }
+  voicePhrasesInput.value = settings?.voice_activation_phrases ?? "";
+}
+
 async function submitCommandForm(): Promise<void> {
   if (savingSettings) {
     return;
@@ -686,6 +765,7 @@ async function submitCommandForm(): Promise<void> {
     title: commandTitleInput.value.trim(),
     phrase,
     action,
+    mode: editingMode,
     enabled: existing?.enabled ?? true,
   };
   const next =
@@ -768,6 +848,10 @@ function navigate(view: View, focus = false): void {
     renderHotkeyDisplay(settings?.hotkey ?? "");
   } else {
     setHotkeyHint(null);
+  }
+  if (view === "voice") {
+    voicePhrasesInput.value = settings?.voice_activation_phrases ?? "";
+    setVoicePhraseError(null);
   }
   if (view === "commands") {
     editingCommand = null;
@@ -1101,9 +1185,12 @@ commandsList.addEventListener("click", (event) => {
     case "toggle":
       void toggleCommand(index);
       break;
-    case "edit":
-      openCommandEditor(index);
-      break;
+      case "edit":
+        openCommandEditor(index);
+        break;
+      case "duplicate":
+        void duplicateCommand(index);
+        break;
     case "ask-delete":
       pendingDeleteCommand = index;
       renderCommands();
@@ -1138,6 +1225,16 @@ commandCancelButton.addEventListener("click", () => {
   }
 });
 
+for (const button of commandModeButtons) {
+  button.addEventListener("click", () => {
+    if (savingSettings) {
+      return;
+    }
+    editingMode = button.dataset.commandMode === "winr" ? "winr" : "cmd";
+    updateCommandModeOptions();
+  });
+}
+
 for (const input of [
   commandTitleInput,
   commandPhraseInput,
@@ -1148,6 +1245,15 @@ for (const input of [
     setCommandFormError(null);
   });
 }
+
+voicePhraseForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void submitVoicePhrases();
+});
+
+voicePhrasesInput.addEventListener("input", () => {
+  setVoicePhraseError(null);
+});
 
 window.addEventListener(
   "contextmenu",

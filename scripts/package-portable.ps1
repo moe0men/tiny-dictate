@@ -23,6 +23,15 @@ if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
 
 $modelsDir = Join-Path $releaseDir "models"
 $modelNames = @("en-ru-uk.tzf", "silero_vad.onnx", "tinylid.bin")
+$soundsDir = Join-Path $releaseDir "sounds"
+$soundNames = @(
+    "01_listen.wav",
+    "01_stop.wav",
+    "01_done.wav",
+    "02_listen.wav",
+    "02_stop.wav",
+    "02_done.wav"
+)
 $translationModelNames = @(
     "core.ttpack",
     "ru.ttpack",
@@ -44,6 +53,12 @@ foreach ($modelName in $translationModelNames) {
         throw "Release translation model not found: $modelPath. Run npm run tauri build first."
     }
 }
+foreach ($soundName in $soundNames) {
+    $soundPath = Join-Path $soundsDir $soundName
+    if (-not (Test-Path -LiteralPath $soundPath -PathType Leaf)) {
+        throw "Release sound not found: $soundPath. Run npm run tauri build first."
+    }
+}
 
 $artifactsDir = Join-Path $repoRoot "artifacts"
 $stagingRoot = Join-Path $artifactsDir "portable"
@@ -60,6 +75,7 @@ if (Test-Path -LiteralPath $stagingRoot) {
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $appDir "models") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $appDir "models\translation") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $appDir "sounds") | Out-Null
 
 Copy-Item -LiteralPath $exePath -Destination (Join-Path $appDir "tiny-dictate.exe")
 foreach ($modelName in $modelNames) {
@@ -67,6 +83,9 @@ foreach ($modelName in $modelNames) {
 }
 foreach ($modelName in $translationModelNames) {
     Copy-Item -LiteralPath (Join-Path $modelsDir "translation\$modelName") -Destination (Join-Path $appDir "models\translation\$modelName")
+}
+foreach ($soundName in $soundNames) {
+    Copy-Item -LiteralPath (Join-Path $soundsDir $soundName) -Destination (Join-Path $appDir "sounds\$soundName")
 }
 Copy-Item -LiteralPath (Join-Path $repoRoot "LICENSE") -Destination (Join-Path $appDir "LICENSE.txt")
 Copy-Item -LiteralPath (Join-Path $repoRoot "THIRD_PARTY_NOTICES.md") -Destination (Join-Path $appDir "THIRD_PARTY_NOTICES.md")
@@ -99,6 +118,9 @@ try {
     }
     foreach ($modelName in $translationModelNames) {
         $requiredEntries += "TinyDictate/models/translation/$modelName"
+    }
+    foreach ($soundName in $soundNames) {
+        $requiredEntries += "TinyDictate/sounds/$soundName"
     }
     foreach ($entry in $requiredEntries) {
         if ($entries -notcontains $entry) {

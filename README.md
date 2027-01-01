@@ -60,6 +60,11 @@ TinyDictate живёт в системном трее. Нажмите горяч
   редактировать, дублировать и удалять. В режиме «Переключатель» у команды два
   действия: например, фраза «включи vpn» первый раз включает VPN, а следующий
   раз выключает.
+- **Звуки.** По умолчанию выключены. В разделе «Звуки» можно выбрать тип 1 или
+  тип 2, прослушать каждый звук и заменить любой из трёх звуков своим WAV до
+  2 МБ. Звук начала играет при старте записи, остановки при её остановке,
+  готовности после запуска кастомной команды. Свои файлы сохраняются в папке
+  данных приложения, в подпапке `sounds`.
 - **Текст в активное поле.** UI Automation находит редактируемое поле, черновик
   печатается через `SendInput`. Итог копируется в буфер обмена.
 - **Оверлей.** Режимы «Текст», «Индикатор», «Индикатор + текст», прозрачность
@@ -79,35 +84,35 @@ TinyDictate живёт в системном трее. Нажмите горяч
 ## Как выглядит
 
 <p align="center">
-  <img src="docs/screenshots/main-menu-094.png" width="300" alt="Главное меню настроек TinyDictate">
+  <img src="docs/screenshots/main-menu-095.png" width="300" alt="Главное меню настроек TinyDictate">
 </p>
 <p align="center"><sub>Главное меню: все разделы и строка обновлений</sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/voice-settings-094.png" width="300" alt="Настройка активации по голосу">
+  <img src="docs/screenshots/voice-settings-095.png" width="300" alt="Настройка активации по голосу">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/translation-settings-094.png" width="300" alt="Настройка перевода">
+  <img src="docs/screenshots/translation-settings-095.png" width="300" alt="Настройка перевода">
 </p>
 <p align="center"><sub>Активация по голосу и перевод</sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/hotkey-settings-094.png" width="300" alt="Настройка горячей клавиши">
+  <img src="docs/screenshots/hotkey-settings-095.png" width="300" alt="Настройка горячей клавиши">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/microphone-settings-094.png" width="300" alt="Выбор микрофона">
+  <img src="docs/screenshots/microphone-settings-095.png" width="300" alt="Выбор микрофона">
 </p>
 <p align="center"><sub>Горячая клавиша и микрофон</sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/overlay-settings-094.png" width="300" alt="Вид оверлея и прозрачность стекла">
+  <img src="docs/screenshots/overlay-settings-095.png" width="300" alt="Вид оверлея и прозрачность стекла">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/corner-settings-094.png" width="300" alt="Угол экрана">
+  <img src="docs/screenshots/corner-settings-095.png" width="300" alt="Угол экрана">
 </p>
 <p align="center"><sub>Вид оверлея, прозрачность и угол экрана</sub></p>
 
 <p align="center">
-  <img src="docs/screenshots/silence-settings-094.png" width="300" alt="Таймер тишины до остановки">
+  <img src="docs/screenshots/silence-settings-095.png" width="300" alt="Таймер тишины до остановки">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/autostart-settings-094.png" width="300" alt="Автозапуск с Windows">
+  <img src="docs/screenshots/autostart-settings-095.png" width="300" alt="Автозапуск с Windows">
 </p>
 <p align="center"><sub>Тишина до остановки и автозапуск с Windows</sub></p>
 
@@ -187,9 +192,9 @@ TypeScript и Vite. Меню настроек и оверлей живут в д
 папке `data`). При выключенной команде её фразы не срабатывают.
 
 <p align="center">
-  <img src="docs/screenshots/custom-commands-094.png" width="300" alt="Список кастомных команд">
+  <img src="docs/screenshots/custom-commands-095.png" width="300" alt="Список кастомных команд">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/custom-command-edit-094.png" width="300" alt="Форма команды Firefox">
+  <img src="docs/screenshots/custom-command-edit-095.png" width="300" alt="Форма команды Firefox">
 </p>
 <p align="center"><sub>Список кастомных команд и форма добавления</sub></p>
 
@@ -221,7 +226,7 @@ TypeScript и Vite. Меню настроек и оверлей живут в д
 | Действие | `vpn://connect` |
 
 <p align="center">
-  <img src="docs/screenshots/custom-command-winr-094.png" width="300" alt="Команда VPN Connect с действием vpn://connect в режиме Win+R">
+  <img src="docs/screenshots/custom-command-winr-095.png" width="300" alt="Команда VPN Connect с действием vpn://connect в режиме Win+R">
 </p>
 <p align="center"><sub>Пример VPN Connect: фраза «подключи VPN» и режим «Как в Win+R»</sub></p>
 
@@ -244,7 +249,7 @@ TypeScript и Vite. Меню настроек и оверлей живут в д
 засчитывается. В списке такие команды помечены подписью «Переключатель».
 
 <p align="center">
-  <img src="docs/screenshots/custom-command-toggle-094.png" width="300" alt="Команда VPN в режиме Переключатель с двумя действиями">
+  <img src="docs/screenshots/custom-command-toggle-095.png" width="300" alt="Команда VPN в режиме Переключатель с двумя действиями">
 </p>
 <p align="center"><sub>Режим «Переключатель»: два действия для VPN</sub></p>
 
@@ -314,6 +319,35 @@ TypeScript и Vite. Меню настроек и оверлей живут в д
 - **Задержка и ложные срабатывания.** На синтезированной речи запуск занимал
   около 1,2–1,8 секунды после слова; возможны срабатывания от телевизора или
   других людей. После фразы нужно подождать.
+
+## Звуки
+
+Звуки по умолчанию выключены. Включите их в ПКМ по значку → «Звуки» →
+«Включены».
+
+<p align="center">
+  <img src="docs/screenshots/sounds-settings-095.png" width="300" alt="Настройка звуков: включение, тип 1 и тип 2, прослушивание и свои WAV">
+</p>
+<p align="center"><sub>Раздел «Звуки»: два встроенных типа и свои файлы для каждого события</sub></p>
+
+- **Когда звучат.** «Начало записи» при старте диктовки, «Остановка записи»
+  при остановке записи и «Команда выполнена» после успешного запуска
+  кастомной команды. Для обычной диктовки без кастомной команды звук
+  «Команда выполнена» не играет.
+- **Два типа.** «Тип 1» и «Тип 2» содержат по три встроенных звука. Выбранный
+  тип используется для всех слотов, кроме тех, где выбран свой файл. Кнопка
+  «Прослушать» играет звук, который сейчас назначен слоту, и работает даже при
+  выключенных звуках.
+- **Свои звуки.** В карточке события нажмите «Выбрать WAV» и укажите файл WAV
+  до 2 МБ. Приложение копирует его в папку данных приложения, в подпапку
+  `sounds`: у портативной версии это `data\sounds` рядом с `exe`, у
+  установленной версии папка настроек приложения. Исходный файл в папке
+  выбора не изменяется. Кнопка «Сбросить» удаляет свою копию и возвращает
+  встроенный звук выбранного типа.
+- **Формат.** Поддерживается WAV (RIFF/WAVE). Если файл не WAV, повреждён или
+  больше 2 МБ, под карточками появится ошибка. Свои файлы не уходят в сеть.
+- **После обновлений.** Портативное обновление сохраняет папку `data` целиком,
+  поэтому свои звуки в `data\sounds` остаются на месте.
 
 ## Установка
 

@@ -22,6 +22,7 @@ type View =
   | "corner"
   | "silence"
   | "translation"
+  | "sounds"
   | "commands"
   | "command-edit"
   | "autostart";
@@ -54,6 +55,17 @@ interface Settings {
   translation_enabled: boolean;
   voice_activation_enabled: boolean;
   voice_activation_phrases: string;
+  sounds_enabled: boolean;
+  sound_preset: SoundPreset;
+}
+
+type SoundPreset = "first" | "second";
+type SoundSlot = "listen" | "stop" | "done";
+
+interface CustomSounds {
+  listen: boolean;
+  stop: boolean;
+  done: boolean;
 }
 
 type LaunchMode = "cmd" | "winr";
@@ -101,6 +113,7 @@ const VIEW_TITLES: Record<SubView, string> = {
   corner: "Угол экрана",
   silence: "Тишина до остановки",
   translation: "Перевод",
+  sounds: "Звуки",
   commands: "Кастомные команды",
   "command-edit": "Команда",
   autostart: "Автозапуск с Windows",
@@ -115,6 +128,7 @@ const VIEW_ORDER: View[] = [
   "corner",
   "silence",
   "translation",
+  "sounds",
   "commands",
   "command-edit",
   "autostart",
@@ -162,6 +176,7 @@ const summaryOverlay = byId<HTMLSpanElement>("summary-overlay");
 const summaryCorner = byId<HTMLSpanElement>("summary-corner");
 const summarySilence = byId<HTMLSpanElement>("summary-silence");
 const summaryTranslation = byId<HTMLSpanElement>("summary-translation");
+const summarySounds = byId<HTMLSpanElement>("summary-sounds");
 const summaryCommands = byId<HTMLSpanElement>("summary-commands");
 const summaryAutostart = byId<HTMLSpanElement>("summary-autostart");
 const glassSlider = byId<HTMLInputElement>("glass-slider");
@@ -189,6 +204,12 @@ const commandToggleButtons = Array.from(
 );
 const voicePhrasesInput = byId<HTMLTextAreaElement>("voice-phrases-input");
 const voicePhraseError = byId<HTMLParagraphElement>("voice-phrase-error");
+const soundPresetButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-sound-preset]"),
+);
+const soundSlots = byId<HTMLDivElement>("sound-slots");
+const soundFileInput = byId<HTMLInputElement>("sound-file-input");
+const soundError = byId<HTMLParagraphElement>("sound-error");
 
 const viewRoots: Record<View, HTMLElement> = {
   main: byId<HTMLElement>("view-main"),
@@ -199,6 +220,7 @@ const viewRoots: Record<View, HTMLElement> = {
   corner: byId<HTMLElement>("view-corner"),
   silence: byId<HTMLElement>("view-silence"),
   translation: byId<HTMLElement>("view-translation"),
+  sounds: byId<HTMLElement>("view-sounds"),
   commands: byId<HTMLElement>("view-commands"),
   "command-edit": byId<HTMLElement>("view-command-edit"),
   autostart: byId<HTMLElement>("view-autostart"),
@@ -217,6 +239,8 @@ let editingCommand: number | null = null;
 let editingMode: LaunchMode = "cmd";
 let editingToggle = false;
 let voiceSaveInFlight: Promise<boolean> | null = null;
+let customSounds: CustomSounds = { listen: false, stop: false, done: false };
+let pendingSoundSlot: SoundSlot | null = null;
 let pendingDeleteCommand: number | null = null;
 let updateDotsTimer: number | null = null;
 let updateDotsIndex = 0;
@@ -224,6 +248,15 @@ let updateDotsIndex = 0;
 const UPDATE_DOTS = [".", "..", "...", ""] as const;
 const UPDATE_DOTS_INTERVAL_MS = 300;
 const PHRASE_FIELD_MAX_HEIGHT = 132;
+const MAX_SOUND_BYTES = 2 * 1024 * 1024;
+const SOUND_SLOTS: Array<{
+  slot: SoundSlot;
+  title: string;
+}> = [
+  { slot: "listen", title: "Начало записи" },
+  { slot: "stop", title: "Остановка записи" },
+  { slot: "done", title: "Команда выполнена" },
+];
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -451,6 +484,9 @@ function updateSelectedOptions(): void {
       case "voice_activation_enabled":
         selected = settings.voice_activation_enabled === (value === "true");
         break;
+      case "sounds_enabled":
+        selected = settings.sounds_enabled === (value === "true");
+        break;
       case "autostart":
         selected = autostartEnabled === (value === "true");
         break;
@@ -498,6 +534,16 @@ function applySettings(next: Settings): void {
   summaryTranslation.textContent = next.translation_enabled
     ? "Включён"
     : "Выключен";
+  summarySounds.textContent = next.sounds_enabled
+    ? next.sound_preset === "second"
+      ? "Тип 2"
+      : "Тип 1"
+    : "Выключены";
+  for (const button of soundPresetButtons) {
+    const selected = button.dataset.soundPreset === next.sound_preset;
+    button.setAttribute("aria-pressed", String(selected));
+  }
+  renderSounds();
   glassSlider.value = String(next.glass_transparency);
   glassSlider.setAttribute("aria-valuetext", `${next.glass_transparency}%`);
   glassValue.textContent = `${next.glass_transparency}%`;
@@ -508,6 +554,130 @@ function applySettings(next: Settings): void {
 function renderAutostart(): void {
   summaryAutostart.textContent = autostartEnabled ? "Включён" : "Выключен";
   updateSelectedOptions();
+}
+
+function setSoundError(message: string | null): void {
+  soundError.textContent = message ?? "";
+  soundError.hidden = !message;
+}
+
+function soundActionButton(
+  label: string,
+  action: string,
+  slot: SoundSlot,
+  tone: "accent" | null = null,
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "command-action-button";
+  button.dataset.soundAction = action;
+  button.dataset.slot = slot;
+  if (tone === "accent") {
+    button.dataset.tone = "accent";
+  }
+  button.textContent = label;
+  return button;
+}
+
+function renderSounds(): void {
+  const preset = settings?.sound_preset ?? "first";
+  const presetLabel = preset === "second" ? "Тип 2" : "Тип 1";
+  for (const button of soundPresetButtons) {
+    const selected = button.dataset.soundPreset === preset;
+    button.setAttribute("aria-pressed", String(selected));
+  }
+  soundSlots.replaceChildren();
+  for (const definition of SOUND_SLOTS) {
+    const isCustom = customSounds[definition.slot];
+    const card = document.createElement("div");
+    card.className = "sound-card";
+    card.dataset.slot = definition.slot;
+    card.dataset.custom = String(isCustom);
+
+    const copy = document.createElement("div");
+    copy.className = "sound-copy";
+    const title = document.createElement("span");
+    title.className = "sound-title";
+    title.textContent = definition.title;
+    const status = document.createElement("span");
+    status.className = "sound-status";
+    status.textContent = isCustom ? "Свой звук" : `Встроенный · ${presetLabel}`;
+    copy.append(title, status);
+
+    const actions = document.createElement("div");
+    actions.className = "sound-actions";
+    actions.append(
+      soundActionButton("Прослушать", "preview", definition.slot, "accent"),
+      soundActionButton(isCustom ? "Заменить" : "Выбрать WAV", "choose", definition.slot),
+    );
+    if (isCustom) {
+      actions.append(soundActionButton("Сбросить", "reset", definition.slot));
+    }
+    card.append(copy, actions);
+    soundSlots.append(card);
+  }
+}
+
+async function previewSound(slot: SoundSlot): Promise<void> {
+  if (savingSettings) {
+    return;
+  }
+  setSoundError(null);
+  try {
+    await invoke("preview_sound", { slot });
+  } catch (error) {
+    setSoundError(errorText(error));
+  }
+}
+
+async function saveSoundPreset(button: HTMLButtonElement): Promise<void> {
+  if (!settings || savingSettings) {
+    return;
+  }
+  const preset: SoundPreset = button.dataset.soundPreset === "second" ? "second" : "first";
+  if (settings.sound_preset === preset) {
+    return;
+  }
+  setLocalError(null);
+  const error = await saveSettings({ ...settings, sound_preset: preset });
+  if (error) {
+    setLocalError(error);
+  }
+}
+
+async function importSoundFile(file: File): Promise<void> {
+  const slot = pendingSoundSlot;
+  pendingSoundSlot = null;
+  if (!slot) {
+    return;
+  }
+  setSoundError(null);
+  soundFileInput.value = "";
+  if (file.size > MAX_SOUND_BYTES) {
+    setSoundError("Файл звука больше 2 МБ.");
+    return;
+  }
+  try {
+    const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+    customSounds = await invoke<CustomSounds>("set_custom_sound", {
+      slot,
+      fileName: file.name,
+      bytes,
+    });
+    renderSounds();
+  } catch (error) {
+    setSoundError(errorText(error));
+  }
+}
+
+async function resetSound(slot: SoundSlot): Promise<void> {
+  setSoundError(null);
+  try {
+    customSounds = await invoke<CustomSounds>("reset_custom_sound", { slot });
+    renderSounds();
+  } catch (error) {
+    setSoundError(errorText(error));
+  }
 }
 
 function setCommandFormError(message: string | null): void {
@@ -939,6 +1109,10 @@ function navigate(view: View, focus = false): void {
     setVoicePhraseError(null);
     autoGrowPhraseField(voicePhrasesInput);
   }
+  if (view === "sounds") {
+    setSoundError(null);
+    renderSounds();
+  }
   if (view === "commands") {
     editingCommand = null;
     pendingDeleteCommand = null;
@@ -993,6 +1167,8 @@ function patchFromOption(option: HTMLButtonElement): Partial<Settings> | null {
       return { translation_enabled: value === "true" };
     case "voice_activation_enabled":
       return { voice_activation_enabled: value === "true" };
+    case "sounds_enabled":
+      return { sounds_enabled: value === "true" };
     default:
       return null;
   }
@@ -1166,6 +1342,14 @@ async function refreshAll(): Promise<void> {
     setLocalError(`Не удалось загрузить кастомные команды: ${errorText(error)}`);
   }
   renderCommands();
+
+  try {
+    customSounds = await invoke<CustomSounds>("get_custom_sounds");
+  } catch (error) {
+    customSounds = { listen: false, stop: false, done: false };
+    setLocalError(`Не удалось загрузить звуки: ${errorText(error)}`);
+  }
+  renderSounds();
 
   try {
     const state = await invoke<UpdateState>("get_update_state");
@@ -1388,6 +1572,52 @@ window.addEventListener("blur", () => {
   if (activeView === "voice") {
     void flushVoicePhrases();
   }
+});
+
+for (const button of soundPresetButtons) {
+  button.addEventListener("click", () => {
+    void saveSoundPreset(button);
+  });
+}
+
+soundSlots.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) {
+    return;
+  }
+  const button = target.closest<HTMLButtonElement>("[data-sound-action]");
+  if (!button) {
+    return;
+  }
+  const slot = button.dataset.slot;
+  if (slot !== "listen" && slot !== "stop" && slot !== "done") {
+    return;
+  }
+  switch (button.dataset.soundAction) {
+    case "preview":
+      void previewSound(slot);
+      break;
+    case "choose":
+      setSoundError(null);
+      pendingSoundSlot = slot;
+      soundFileInput.value = "";
+      soundFileInput.click();
+      break;
+    case "reset":
+      void resetSound(slot);
+      break;
+    default:
+      break;
+  }
+});
+
+soundFileInput.addEventListener("change", () => {
+  const file = soundFileInput.files?.[0];
+  if (!file) {
+    pendingSoundSlot = null;
+    return;
+  }
+  void importSoundFile(file);
 });
 
 window.addEventListener(

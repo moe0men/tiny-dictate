@@ -10,6 +10,7 @@ mod inject;
 mod overlay;
 mod portable;
 mod settings;
+mod sound;
 mod state;
 mod text;
 mod translation;
@@ -28,6 +29,7 @@ use crate::custom_commands::{CustomCommand, ToggleStates};
 use crate::dictation::ModelPaths;
 use crate::hotkey::HotkeySpec;
 use crate::settings::Settings;
+use crate::sound::CustomSounds;
 use crate::state::{
     AppShared, AppStatus, Phase, emit_settings, lock, set_hotkey_error, set_status,
 };
@@ -54,7 +56,11 @@ pub fn run() -> tauri::Result<()> {
             check_for_updates,
             install_update,
             get_custom_commands,
-            set_custom_commands
+            set_custom_commands,
+            get_custom_sounds,
+            preview_sound,
+            set_custom_sound,
+            reset_custom_sound
         ])
         .setup(|app| {
             if let Err(error) = setup_app(app) {
@@ -370,6 +376,37 @@ fn set_custom_commands(
     }
     *lock(&shared.custom_commands) = normalized.clone();
     Ok(normalized)
+}
+
+#[tauri::command]
+fn get_custom_sounds(shared: State<'_, Arc<AppShared>>) -> CustomSounds {
+    sound::custom_sounds(&shared.config_dir)
+}
+
+#[tauri::command]
+fn preview_sound(shared: State<'_, Arc<AppShared>>, slot: String) -> Result<(), String> {
+    let slot = sound::parse_slot(&slot)?;
+    sound::preview(shared.inner(), slot)
+}
+
+#[tauri::command]
+fn set_custom_sound(
+    shared: State<'_, Arc<AppShared>>,
+    slot: String,
+    file_name: String,
+    bytes: Vec<u8>,
+) -> Result<CustomSounds, String> {
+    let slot = sound::parse_slot(&slot)?;
+    sound::import_custom(&shared.config_dir, slot, &file_name, &bytes)
+}
+
+#[tauri::command]
+fn reset_custom_sound(
+    shared: State<'_, Arc<AppShared>>,
+    slot: String,
+) -> Result<CustomSounds, String> {
+    let slot = sound::parse_slot(&slot)?;
+    sound::reset_custom(&shared.config_dir, slot)
 }
 
 /// Handles the helper mode used by portable self-updates before Tauri starts.

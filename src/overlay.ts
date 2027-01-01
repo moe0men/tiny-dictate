@@ -23,6 +23,8 @@ interface Settings {
   translation_enabled: boolean;
   voice_activation_enabled: boolean;
   voice_activation_phrases: string;
+  sounds_enabled: boolean;
+  sound_preset: "first" | "second";
 }
 
 interface AppStatus {

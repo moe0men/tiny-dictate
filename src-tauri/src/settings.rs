@@ -33,6 +33,14 @@ pub enum Corner {
     BottomRight,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SoundPreset {
+    #[default]
+    First,
+    Second,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -54,6 +62,10 @@ pub struct Settings {
     /// Activation phrases shown in the settings panel. Empty values normalize
     /// to «диктофон».
     pub voice_activation_phrases: String,
+    /// Feedback sounds are opt-in and silent by default.
+    pub sounds_enabled: bool,
+    /// Built-in sound set used when a slot has no custom WAV.
+    pub sound_preset: SoundPreset,
 }
 
 impl Default for Settings {
@@ -68,6 +80,8 @@ impl Default for Settings {
             translation_enabled: false,
             voice_activation_enabled: false,
             voice_activation_phrases: crate::wake::DEFAULT_WAKE_PHRASE.to_owned(),
+            sounds_enabled: false,
+            sound_preset: SoundPreset::default(),
         }
     }
 }
@@ -149,6 +163,8 @@ mod tests {
             translation_enabled: true,
             voice_activation_enabled: true,
             voice_activation_phrases: " Джаревис, , алиса ".to_owned(),
+            sounds_enabled: true,
+            sound_preset: SoundPreset::Second,
         }
         .normalized();
 
@@ -161,6 +177,8 @@ mod tests {
         assert!(settings.translation_enabled);
         assert!(settings.voice_activation_enabled);
         assert_eq!(settings.voice_activation_phrases, "Джаревис, алиса");
+        assert!(settings.sounds_enabled);
+        assert_eq!(settings.sound_preset, SoundPreset::Second);
     }
 
     #[test]
@@ -185,6 +203,8 @@ mod tests {
         assert!(!settings.translation_enabled);
         assert!(!settings.voice_activation_enabled);
         assert_eq!(settings.voice_activation_phrases, "диктофон");
+        assert!(!settings.sounds_enabled);
+        assert_eq!(settings.sound_preset, SoundPreset::First);
     }
 
     #[test]
@@ -197,6 +217,8 @@ mod tests {
         assert!(!settings.translation_enabled);
         assert!(!settings.voice_activation_enabled);
         assert_eq!(settings.voice_activation_phrases, "диктофон");
+        assert!(!settings.sounds_enabled);
+        assert_eq!(settings.sound_preset, SoundPreset::First);
     }
 
     #[test]
@@ -215,6 +237,8 @@ mod tests {
             translation_enabled: true,
             voice_activation_enabled: true,
             voice_activation_phrases: "Джаревис, Алиса".to_owned(),
+            sounds_enabled: true,
+            sound_preset: SoundPreset::Second,
         };
 
         settings.save(&dir)?;

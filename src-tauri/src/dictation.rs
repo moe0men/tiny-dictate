@@ -16,6 +16,7 @@ use crate::custom_commands::{
 };
 use crate::inject::{self, SyncOutcome, Typist};
 use crate::overlay;
+use crate::sound::{self, SoundSlot};
 use crate::state::{AppShared, Phase, TextUpdate, TranslationUpdate, emit_text, lock, set_status};
 use crate::text::{Fragment, Transcript};
 use crate::translation::{
@@ -571,6 +572,7 @@ fn finish_custom_command(shared: &AppShared, live: &mut LiveSession<'_>, command
                 Some(format!("Команда «{}» запущена", command.title)),
                 false,
             );
+            sound::play_event(shared, SoundSlot::Done);
         }
         Err(error) => set_status(
             shared,
@@ -628,6 +630,7 @@ fn record_session(
     let enabled_commands = custom_commands::enabled(&lock(&shared.custom_commands));
     let mut live = LiveSession::new(session, Typist::start(), enabled_commands);
     set_status(shared, Phase::Recording, None, live.live_typing);
+    sound::play_event(shared, SoundSlot::Listen);
     let _ = live.apply_events(shared, initial_events);
 
     let timeout = Duration::from_secs(silence_timeout_secs.clamp(1, 10));
@@ -764,6 +767,7 @@ fn record_session(
     }
 
     drop(capture);
+    sound::play_event(shared, SoundSlot::Stop);
     if let Some(command) = triggered_command.take() {
         finish_custom_command(shared, &mut live, &command);
         return;

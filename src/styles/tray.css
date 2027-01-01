@@ -513,6 +513,69 @@ body {
   line-height: 16px;
 }
 
+.sounds-note {
+  margin: 8px 10px 0;
+  line-height: 16px;
+}
+
+.sound-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px 0;
+}
+
+.sound-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 0 0;
+}
+
+.sound-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px 4px;
+  border: 1px solid var(--menu-border);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 3%);
+}
+
+.sound-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sound-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.sound-status {
+  color: var(--menu-muted);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.sound-card[data-custom="true"] .sound-status {
+  color: var(--menu-accent);
+}
+
+.sound-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.sound-error {
+  margin: 8px 10px 0;
+}
+
 .commands-toolbar {
   display: flex;
   padding: 2px 0 6px;
@@ -689,6 +752,10 @@ body {
 
 .command-action-button[data-tone="danger"] {
   color: var(--menu-danger);
+}
+
+.command-action-button[data-tone="accent"] {
+  color: var(--menu-accent);
 }
 
 .command-action-button[data-tone="danger"]:hover {

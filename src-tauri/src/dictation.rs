@@ -767,8 +767,9 @@ fn record_session(
     }
 
     drop(capture);
-    sound::play_event(shared, SoundSlot::Stop);
     if let Some(command) = triggered_command.take() {
+        // A custom command owns the feedback: only its `done` sound plays, the
+        // regular recording-stop sound is skipped.
         finish_custom_command(shared, &mut live, &command);
         return;
     }
@@ -845,6 +846,11 @@ fn record_session(
         finish_custom_command(shared, &mut live, &command);
         return;
     }
+
+    // The stop sound is deferred until every final command check has run, so
+    // a command recognized in the tail or final ASR pass does not produce the
+    // stop sound before its `done` sound.
+    sound::play_event(shared, SoundSlot::Stop);
 
     let mut translated_output = false;
     let mut translation_error = None;

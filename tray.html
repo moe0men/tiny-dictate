@@ -216,7 +216,7 @@
                 role="status"
                 aria-live="polite"
               ></p>
-              <p class="menu-note">Нужен Ctrl, Alt или Win. Буквы A–Z — в английской раскладке.</p>
+              <p class="menu-note">Нужен Ctrl, Alt или Win. Латинские буквы вводятся в английской раскладке.</p>
             </div>
           </div>
 
@@ -246,7 +246,7 @@
               </button>
             </div>
             <p class="menu-note voice-note">
-              Приложение будет слушать микрофон и запускать диктовку по слову «диктофон». Фраза фиксированная, изменить её в настройках нельзя. Настройка действует, пока приложение открыто; во время записи прослушивание приостанавливается.
+              Приложение слушает микрофон, пока открыто. Скажите «диктофон», и начнётся диктовка. Во время записи прослушивание приостанавливается. Фразу изменить нельзя.
             </p>
           </div>
 
@@ -312,7 +312,7 @@
                 aria-describedby="glass-note"
               />
               <p class="menu-note" id="glass-note">
-                0% — плотнее, 80% — прозрачнее. Действует для режимов «Текст» и «Индикатор + текст».
+                Чем больше значение, тем прозрачнее панель. Работает в режимах «Текст» и «Индикатор + текст».
               </p>
             </div>
           </div>
@@ -509,8 +509,8 @@
 
             <p class="menu-note translation-note">
               Скажите в начале записи «перевести на английский», «переведи на английский»,
-              «перевести на русский» или «переведи на русский» — и говорите текст.
-              Оригинал и перевод будут появляться на оверлее одновременно.
+              «перевести на русский» или «переведи на русский», потом говорите текст.
+              Оригинал и перевод появятся на оверлее.
             </p>
           </div>
 
@@ -530,7 +530,7 @@
               aria-label="Кастомные команды"
             ></div>
             <p class="menu-note commands-note">
-              Скажите фразу в начале записи — после слова «диктофон» или сразу после старта по горячей клавише. Слово «диктофон» в фразу не входит. Действие выполняется через cmd /C без окна консоли; в поле ничего не печатается. Команда срабатывает сразу, без подтверждения, — добавляйте только доверенные действия.
+              Фразу говорите в начале записи: после «диктофон» или старта с горячей клавиши либо по значку в трее. Само слово «диктофон» в настройку не добавляйте. Команда срабатывает сразу, без подтверждения, через cmd /C. Добавляйте только доверенные действия.
             </p>
           </div>
 
@@ -543,7 +543,7 @@
                   class="text-input"
                   type="text"
                   maxlength="80"
-                  placeholder="Например, Apex"
+                  placeholder="Например, Firefox"
                   autocomplete="off"
                   spellcheck="false"
                 />
@@ -554,10 +554,12 @@
                   id="command-phrase"
                   class="text-input"
                   type="text"
-                  maxlength="200"
-                  placeholder="запусти апекс"
+                  maxlength="600"
+                  placeholder="открой браузер, запусти firefox"
                   autocomplete="off"
                   spellcheck="false"
+                  required
+                  aria-describedby="command-form-note command-form-error"
                 />
               </label>
               <label class="command-field">
@@ -567,13 +569,15 @@
                   class="text-input command-action-input"
                   type="text"
                   maxlength="2000"
-                  placeholder='start "" "steam://rungameid/1172470"'
+                  placeholder='start "" "C:\Program Files\Mozilla Firefox\firefox.exe"'
                   autocomplete="off"
                   spellcheck="false"
+                  required
+                  aria-describedby="command-form-note command-form-error"
                 />
               </label>
-              <p class="menu-note command-form-note">
-                Регистр, пунктуация, лишние пробелы и разница ё/е в фразе не важны. Действие — одна строка для cmd /C, например start "" "steam://rungameid/1172470" или путь к программе с аргументами.
+              <p class="menu-note command-form-note" id="command-form-note">
+                Несколько фраз разделяйте запятой: «открой браузер, запусти firefox». Регистр, знаки препинания и разница между «ё» и «е» не важны. В «Действии» укажите одну строку для cmd /C, например start "" "C:\Program Files\Mozilla Firefox\firefox.exe".
               </p>
               <p id="command-form-error" class="form-error" role="alert" hidden></p>
               <div class="command-form-actions">

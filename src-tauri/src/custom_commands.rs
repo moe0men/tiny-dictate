@@ -1,8 +1,9 @@
 //! User-defined voice commands that run a local shell action.
 //!
-//! A command is a phrase that must be spoken at the beginning of a recording.
-//! The phrase is removed from the transcript and the configured action is
-//! executed through `cmd /C` without a console window.
+//! A command has one or more phrases separated by commas. Any of them must be
+//! spoken at the beginning of a recording. The phrase is removed from the
+//! transcript and the configured action is executed through `cmd /C` without a
+//! console window.
 
 use std::collections::HashSet;
 use std::fs;
@@ -56,40 +57,61 @@ fn normalize_one(mut command: CustomCommand) -> CustomCommand {
     command.title = command.title.trim().to_owned();
     command.phrase = command.phrase.trim().to_owned();
     command.action = command.action.trim().to_owned();
-    if command.title.is_empty() {
-        command.title = command.phrase.clone();
-    }
     command
 }
 
+/// Splits the phrase field on commas. Empty pieces from extra commas are
+/// ignored so a trailing comma does not create an empty trigger.
+fn phrase_variants(phrase: &str) -> impl Iterator<Item = &str> {
+    phrase
+        .split(',')
+        .map(str::trim)
+        .filter(|variant| !variant.is_empty())
+}
+
 /// Case, punctuation, repeated spaces and ё/е do not affect the phrase key.
-#[must_use]
-pub fn phrase_key(phrase: &str) -> String {
-    phrase_tokens(phrase).join(" ")
+fn variant_key(variant: &str) -> String {
+    phrase_tokens(variant).join(" ")
 }
 
 /// Validates commands that are about to be saved from the settings panel.
 ///
 /// # Errors
 ///
-/// Returns a message when a phrase or action is empty or two commands use the
-/// same phrase.
+/// Returns a message when a phrase or action is empty, a phrase has no letters
+/// or digits, or two commands share a phrase. Repeated phrases inside one
+/// command are saved once.
 pub fn validate(commands: Vec<CustomCommand>) -> Result<Vec<CustomCommand>, String> {
     let mut seen = HashSet::new();
     let mut normalized = Vec::with_capacity(commands.len());
-    for command in commands {
-        let command = normalize_one(command);
-        if phrase_tokens(&command.phrase).is_empty() {
-            return Err("Укажите фразу команды: буквы или цифры.".to_owned());
-        }
+    for command in commands.into_iter().map(normalize_one) {
         if command.action.is_empty() {
             return Err("Укажите действие команды.".to_owned());
         }
-        if !seen.insert(phrase_key(&command.phrase)) {
-            return Err(format!(
-                "Фраза «{}» уже используется другой командой.",
-                command.phrase
-            ));
+        let mut kept = Vec::new();
+        let mut local = HashSet::new();
+        for variant in phrase_variants(&command.phrase) {
+            let key = variant_key(variant);
+            if key.is_empty() {
+                return Err(format!("Во фразе «{variant}» должны быть буквы или цифры."));
+            }
+            if !local.insert(key.clone()) {
+                continue;
+            }
+            if !seen.insert(key) {
+                return Err(format!(
+                    "Фраза «{variant}» уже используется другой командой."
+                ));
+            }
+            kept.push(variant.to_owned());
+        }
+        if kept.is_empty() {
+            return Err("Укажите хотя бы одну фразу команды: буквы или цифры.".to_owned());
+        }
+        let mut command = command;
+        command.phrase = kept.join(", ");
+        if command.title.is_empty() {
+            command.title = kept[0].clone();
         }
         normalized.push(command);
     }
@@ -99,19 +121,44 @@ pub fn validate(commands: Vec<CustomCommand>) -> Result<Vec<CustomCommand>, Stri
 fn sanitize(commands: Vec<CustomCommand>) -> Vec<CustomCommand> {
     let mut seen = HashSet::new();
     let mut result = Vec::with_capacity(commands.len());
-    for command in commands {
-        let command = normalize_one(command);
-        let key = phrase_key(&command.phrase);
-        if key.is_empty() || command.action.is_empty() {
+    for command in commands.into_iter().map(normalize_one) {
+        if command.action.is_empty() {
             eprintln!(
                 "commands: ignoring invalid entry «{}»",
                 command.title.trim()
             );
             continue;
         }
-        if !seen.insert(key) {
-            eprintln!("commands: ignoring duplicate phrase «{}»", command.phrase);
+        let mut kept = Vec::new();
+        let mut kept_keys = Vec::new();
+        let mut local = HashSet::new();
+        for variant in phrase_variants(&command.phrase) {
+            let key = variant_key(variant);
+            if key.is_empty() {
+                eprintln!("commands: ignoring phrase without letters or digits «{variant}»");
+                continue;
+            }
+            if seen.contains(&key) || !local.insert(key.clone()) {
+                eprintln!("commands: ignoring duplicate phrase «{variant}»");
+                continue;
+            }
+            kept.push(variant.to_owned());
+            kept_keys.push(key);
+        }
+        if kept.is_empty() {
+            eprintln!(
+                "commands: ignoring entry «{}» without usable phrases",
+                command.title.trim()
+            );
             continue;
+        }
+        for key in kept_keys {
+            seen.insert(key);
+        }
+        let mut command = command;
+        command.phrase = kept.join(", ");
+        if command.title.is_empty() {
+            command.title = kept[0].clone();
         }
         result.push(command);
     }
@@ -182,18 +229,20 @@ pub fn detect<'a>(
         if !command.enabled {
             continue;
         }
-        let wanted = phrase_tokens(&command.phrase);
-        if wanted.is_empty() {
-            continue;
-        }
-        if tokens.len() >= wanted.len() {
-            if tokens[..wanted.len()] == wanted[..]
-                && best.is_none_or(|(length, _)| wanted.len() > length)
-            {
-                best = Some((wanted.len(), index));
+        for variant in phrase_variants(&command.phrase) {
+            let wanted = phrase_tokens(variant);
+            if wanted.is_empty() {
+                continue;
             }
-        } else if wanted[..tokens.len()] == tokens[..] {
-            prefix = true;
+            if tokens.len() >= wanted.len() {
+                if tokens[..wanted.len()] == wanted[..]
+                    && best.is_none_or(|(length, _)| wanted.len() > length)
+                {
+                    best = Some((wanted.len(), index));
+                }
+            } else if wanted[..tokens.len()] == tokens[..] {
+                prefix = true;
+            }
         }
     }
 
@@ -216,7 +265,7 @@ pub fn run_action(action: &str) -> Result<(), String> {
 
     Command::new("cmd")
         // `arg` would CRT-quote embedded quotes and break `cmd` syntax
-        // (for example `start "" "steam://..."`). `raw_arg` keeps the user's
+        // (for example a quoted executable path). `raw_arg` keeps the user's
         // command line intact; no `/S`, so a quoted executable path also works.
         .raw_arg(format!("/D /C {action}"))
         .stdin(Stdio::null())
@@ -262,8 +311,8 @@ mod tests {
 
     #[test]
     fn matches_a_command_at_the_beginning_ignoring_case_and_punctuation() {
-        let commands = vec![command("Запусти апекс", "start s")];
-        let fragments = [fragment("запусти,"), fragment("АПЕКС!")];
+        let commands = vec![command("Открой Firefox", "start firefox")];
+        let fragments = [fragment("открой,"), fragment("FIREFOX!")];
         assert_eq!(detect(&fragments, &commands), CommandState::Matched(0));
     }
 
@@ -276,30 +325,30 @@ mod tests {
 
     #[test]
     fn reports_a_prefix_until_the_phrase_is_complete() {
-        let commands = vec![command("запусти апекс", "start s")];
+        let commands = vec![command("открой firefox", "start firefox")];
         assert_eq!(
-            detect(&[fragment("запусти")], &commands),
+            detect(&[fragment("открой")], &commands),
             CommandState::Prefix
         );
         assert_eq!(
-            detect(&[fragment("запусти апекс")], &commands),
+            detect(&[fragment("открой firefox")], &commands),
             CommandState::Matched(0)
         );
     }
 
     #[test]
     fn does_not_match_in_the_middle_of_speech() {
-        let commands = vec![command("запусти апекс", "start s")];
-        let fragments = [fragment("пожалуйста запусти апекс")];
+        let commands = vec![command("открой firefox", "start firefox")];
+        let fragments = [fragment("пожалуйста открой firefox")];
         assert_eq!(detect(&fragments, &commands), CommandState::None);
     }
 
     #[test]
     fn ignores_disabled_commands() {
-        let mut disabled = command("запусти апекс", "start s");
+        let mut disabled = command("открой firefox", "start firefox");
         disabled.enabled = false;
         assert_eq!(
-            detect(&[fragment("запусти апекс")], &[disabled]),
+            detect(&[fragment("открой firefox")], &[disabled]),
             CommandState::None
         );
     }
@@ -307,16 +356,37 @@ mod tests {
     #[test]
     fn prefers_the_longest_matching_phrase() {
         let commands = vec![
-            command("запусти", "start short"),
-            command("запусти апекс", "start long"),
+            command("открой", "start short"),
+            command("открой firefox", "start long"),
         ];
         assert_eq!(
-            detect(&[fragment("запусти апекс")], &commands),
+            detect(&[fragment("открой firefox")], &commands),
             CommandState::Matched(1)
         );
         assert_eq!(
-            detect(&[fragment("запусти игру")], &commands),
+            detect(&[fragment("открой браузер")], &commands),
             CommandState::Matched(0)
+        );
+    }
+
+    #[test]
+    fn matches_any_phrase_from_a_comma_separated_list() {
+        let commands = vec![command("открой браузер, запусти firefox", "start firefox")];
+        assert_eq!(
+            detect(&[fragment("открой браузер")], &commands),
+            CommandState::Matched(0)
+        );
+        assert_eq!(
+            detect(&[fragment("запусти,"), fragment("FIREFOX!")], &commands),
+            CommandState::Matched(0)
+        );
+        assert_eq!(
+            detect(&[fragment("запусти")], &commands),
+            CommandState::Prefix
+        );
+        assert_eq!(
+            detect(&[fragment("закрой браузер")], &commands),
+            CommandState::None
         );
     }
 
@@ -325,13 +395,44 @@ mod tests {
         assert!(validate(vec![command("привет", "   ")]).is_err());
         assert!(validate(vec![command("!!!", "start x")]).is_err());
         let duplicate = vec![
-            command("Запусти апекс", "start one"),
-            command("запусти, АПЕКС!", "start two"),
+            command("Открой Firefox", "start one"),
+            command("открой   FIREFOX!", "start two"),
         ];
         assert!(validate(duplicate).is_err());
-        let normalized = validate(vec![command("  запусти апекс ", " start s ")]).unwrap();
-        assert_eq!(normalized[0].title, "запусти апекс");
-        assert_eq!(normalized[0].action, "start s");
+        assert!(validate(vec![command("открой браузер, !!!", "start x")]).is_err());
+        let normalized = validate(vec![command(
+            "  открой браузер ,, запусти Firefox, ОТКРОЙ   БРАУЗЕР!  ",
+            " start firefox ",
+        )])
+        .unwrap();
+        assert_eq!(normalized[0].phrase, "открой браузер, запусти Firefox");
+        assert_eq!(normalized[0].title, "открой браузер");
+        assert_eq!(normalized[0].action, "start firefox");
+    }
+
+    #[test]
+    fn rejects_a_variant_shared_with_another_command() {
+        let commands = vec![
+            command("открой браузер, запусти firefox", "start one"),
+            command("запусти   FIREFOX!", "start two"),
+        ];
+        assert!(validate(commands).is_err());
+    }
+
+    #[test]
+    fn drops_duplicate_variants_when_loading_manual_edits() {
+        let parsed: CommandsFile = serde_json::from_str(
+            r#"{"commands":[
+                {"title":"Браузер","phrase":"открой браузер, запусти firefox","action":"start firefox"},
+                {"title":"","phrase":"запусти firefox, открой почту","action":"start mail"}
+            ]}"#,
+        )
+        .expect("commands file parses");
+        let sanitized = sanitize(parsed.commands);
+        assert_eq!(sanitized.len(), 2);
+        assert_eq!(sanitized[0].phrase, "открой браузер, запусти firefox");
+        assert_eq!(sanitized[1].phrase, "открой почту");
+        assert_eq!(sanitized[1].title, "открой почту");
     }
 
     #[test]
@@ -342,9 +443,9 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
 
         let commands = vec![CustomCommand {
-            title: "Apex".to_owned(),
-            phrase: "запусти апекс".to_owned(),
-            action: "start \"\" \"steam://rungameid/1172470\"".to_owned(),
+            title: "Firefox".to_owned(),
+            phrase: "открой браузер, запусти firefox".to_owned(),
+            action: "start \"\" \"C:\\Program Files\\Mozilla Firefox\\firefox.exe\"".to_owned(),
             enabled: true,
         }];
         save(&dir, &commands)?;
@@ -357,12 +458,13 @@ mod tests {
 
     #[test]
     fn old_entries_without_enabled_default_to_on() {
-        let parsed: CommandsFile =
-            serde_json::from_str(r#"{"commands":[{"phrase":"запусти апекс","action":"start s"}]}"#)
-                .expect("commands file parses");
+        let parsed: CommandsFile = serde_json::from_str(
+            r#"{"commands":[{"phrase":"открой firefox","action":"start firefox"}]}"#,
+        )
+        .expect("commands file parses");
         let sanitized = sanitize(parsed.commands);
         assert!(sanitized[0].enabled);
-        assert_eq!(sanitized[0].title, "запусти апекс");
+        assert_eq!(sanitized[0].title, "открой firefox");
     }
 
     #[test]

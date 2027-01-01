@@ -490,6 +490,17 @@ function setCommandFormError(message: string | null): void {
   commandFormError.hidden = !message;
 }
 
+function setCommandFieldInvalid(
+  input: HTMLInputElement,
+  invalid: boolean,
+): void {
+  if (invalid) {
+    input.setAttribute("aria-invalid", "true");
+  } else {
+    input.removeAttribute("aria-invalid");
+  }
+}
+
 function renderCommandsSummary(): void {
   const total = customCommands.length;
   const enabled = customCommands.filter((command) => command.enabled).length;
@@ -525,7 +536,7 @@ function renderCommands(): void {
     const empty = document.createElement("p");
     empty.className = "menu-note command-empty";
     empty.textContent =
-      "Команд пока нет. Добавьте первую — например, для запуска игры из Steam.";
+      "Команд пока нет. Добавьте первую, например «Открыть Firefox».";
     commandsList.append(empty);
     return;
   }
@@ -591,6 +602,8 @@ function openCommandEditor(index: number | null): void {
   commandPhraseInput.value = command?.phrase ?? "";
   commandActionInput.value = command?.action ?? "";
   setCommandFormError(null);
+  setCommandFieldInvalid(commandPhraseInput, false);
+  setCommandFieldInvalid(commandActionInput, false);
   navigate("command-edit");
   commandTitleInput.focus({ preventScroll: true });
 }
@@ -651,15 +664,19 @@ async function submitCommandForm(): Promise<void> {
     return;
   }
   setCommandFormError(null);
+  setCommandFieldInvalid(commandPhraseInput, false);
+  setCommandFieldInvalid(commandActionInput, false);
   const phrase = commandPhraseInput.value.trim();
   const action = commandActionInput.value.trim();
-  if (!phrase) {
-    setCommandFormError("Укажите фразу команды.");
+  if (!phrase || !/[\p{L}\p{N}]/u.test(phrase)) {
+    setCommandFormError("Укажите хотя бы одну фразу команды.");
+    setCommandFieldInvalid(commandPhraseInput, true);
     commandPhraseInput.focus();
     return;
   }
   if (!action) {
     setCommandFormError("Укажите действие команды.");
+    setCommandFieldInvalid(commandActionInput, true);
     commandActionInput.focus();
     return;
   }
@@ -747,7 +764,7 @@ function navigate(view: View, focus = false): void {
   headerSubtitle.textContent = main ? "Настройки" : "";
 
   if (view === "hotkey") {
-    setHotkeyHint("Нажмите новое сочетание. Esc — отмена.");
+    setHotkeyHint("Нажмите новое сочетание. Для отмены нажмите Esc.");
     renderHotkeyDisplay(settings?.hotkey ?? "");
   } else {
     setHotkeyHint(null);
@@ -884,7 +901,7 @@ function hotkeyFromEvent(event: KeyboardEvent): HotkeyCapture {
     const shown = event.key.length === 1 ? event.key.toUpperCase() : event.key;
     return {
       ok: false,
-      message: `Клавиша «${shown}» не поддерживается. Доступны A–Z в английской раскладке, 0–9, F1–F12, Space, Enter и Tab.`,
+      message: `Клавиша «${shown}» не поддерживается. Доступны латинские буквы в английской раскладке, цифры, клавиши от F1 до F12, Space, Enter и Tab.`,
     };
   }
 
@@ -924,7 +941,7 @@ async function submitHotkey(value: string): Promise<void> {
     navigate("main");
   } else {
     setHotkeyHint(
-      `${error} Нажмите другое сочетание или Esc для отмены.`,
+      `${error} Нажмите другое сочетание или Esc, чтобы отменить.`,
       "error",
     );
   }
@@ -1120,6 +1137,17 @@ commandCancelButton.addEventListener("click", () => {
     navigate("commands", true);
   }
 });
+
+for (const input of [
+  commandTitleInput,
+  commandPhraseInput,
+  commandActionInput,
+]) {
+  input.addEventListener("input", () => {
+    setCommandFieldInvalid(input, false);
+    setCommandFormError(null);
+  });
+}
 
 window.addEventListener(
   "contextmenu",

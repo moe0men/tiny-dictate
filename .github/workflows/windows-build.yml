@@ -10,9 +10,8 @@ permissions:
   contents: read
 
 env:
-  # MSVC's vcvars helper starts vctip.exe for telemetry. The helper inherits
-  # build pipes and can outlive the step, so the runner later reports it as an
-  # orphan process. Disable that telemetry for every build step.
+  # Keep vcvars itself from sending telemetry. The compiler's vctip.exe helper
+  # is removed in a separate step below because this variable does not stop it.
   VSCMD_SKIP_SENDTELEMETRY: "1"
 
 concurrency:
@@ -40,6 +39,27 @@ jobs:
           $expected = "v$($package.version)"
           if ($env:GITHUB_REF_NAME -ne $expected) {
             throw "Tag $env:GITHUB_REF_NAME does not match package.json version $($package.version). Expected $expected."
+          }
+
+      - name: Remove MSVC telemetry helper
+        run: |
+          $roots = @(
+            "${env:ProgramFiles}\Microsoft Visual Studio",
+            "${env:ProgramFiles(x86)}\Microsoft Visual Studio"
+          )
+          $removed = 0
+          foreach ($root in $roots) {
+            if (-not (Test-Path -LiteralPath $root)) { continue }
+            Get-ChildItem -LiteralPath $root -Recurse -Filter "vctip.exe" -File -ErrorAction SilentlyContinue |
+              ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Force
+                $removed++
+              }
+          }
+          if ($removed -eq 0) {
+            Write-Host "vctip.exe not found; nothing to remove."
+          } else {
+            Write-Host "Removed $removed vctip.exe file(s)."
           }
 
       - name: Install Node.js

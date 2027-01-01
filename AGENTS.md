@@ -669,11 +669,13 @@ PSModulePath теряет `Get-FileHash`.
   `actions/download-artifact` v8.0.2, `Swatinem/rust-cache` v2.9.3. Старые
   версии на Node 20 давали предупреждение в логе, поэтому pinned SHA нужно
   обновлять вместе с версиями action.
-- В workflow задано `VSCMD_SKIP_SENDTELEMETRY=1`: MSVC-хелпер `vcvars`
-  перестаёт запускать `vctip.exe`. Раньше этот процесс телеметрии оставался
-  после шага сборки, и runner завершал его как orphan process. Строка
-  «Cleaning up orphan processes» от самого runner может остаться, а
-  «Terminate orphan process ... (vctip)» после этого не появляется.
+- В workflow задано `VSCMD_SKIP_SENDTELEMETRY=1`, но проверка показала, что
+  одной переменной мало: компилятор MSVC всё равно запускает `vctip.exe`.
+  Поэтому отдельный шаг `Remove MSVC telemetry helper` удаляет `vctip.exe` из
+  `Program Files\Microsoft Visual Studio` и
+  `Program Files (x86)\Microsoft Visual Studio` на одноразовом runner до
+  сборки. Строка «Cleaning up orphan processes» от самого runner может
+  остаться, а «Terminate orphan process ... (vctip)» после этого не появляется.
 
 - `workflow_dispatch` даёт два artifact на 14 дней и **не** создаёт Release.
 - Тег `vX.Y.Z` обязан совпадать с версией `package.json`; успешный workflow

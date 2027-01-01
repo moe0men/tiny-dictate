@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshots/dictation-animation.gif" width="840" alt="TinyDictate записывает речь: в оверлее постепенно появляется текст">
+  <img src="docs/screenshots/dictation-intro.gif" width="840" alt="TinyDictate — локальный распознаватель речи с переводом в реальном времени и активацией по ключевой фразе">
 </p>
 <p align="center">
   <sub>Демонстрация интерфейса: локальная диктовка - текст появляется по мере речи</sub>

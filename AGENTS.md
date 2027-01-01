@@ -655,11 +655,12 @@ GitHub Release. Если сборка упала, смотреть лог шаг
   кэша GitHub): 9 PNG (`main-menu`, `hotkey-settings`, `voice-settings`,
   `microphone-settings`, `overlay-settings`, `corner-settings`,
   `silence-settings` — 1–10 секунд, `translation-settings`,
-  `autostart-settings`), `dictation-animation.gif`,
-  `translation-animation.gif`, `update-check-animation.gif` (30 fps: 138/144/192
-  кадра, delta-кадры с disposal=1, прозрачный отступ вокруг скруглённой
-  карточки, transparency-индекс GIF; перевод использует режим `both` с
-  пульсирующим индикатором микрофона).
+  `autostart-settings`), `dictation-intro.gif` (текст «TinyDictate - Локальный
+  распознаватель речи с переводом в реальном времени и возможностью активации
+  по ключевой фразе.»), `translation-animation.gif`, `update-check-animation.gif`
+  (30 fps: 204/144/192 кадра, delta-кадры с disposal=1, прозрачный отступ вокруг
+  скруглённой карточки, transparency-индекс GIF; перевод использует режим `both`
+  с пульсирующим индикатором микрофона).
   Точка «Запись» красная (палитра GIF резервирует красные оттенки). Это рендеры
   собранного фронтенда в headless Chromium с mock Tauri и тестовыми данными,
   не снимки реальной диктовки и не записи релиза. README дополнен разделами о

@@ -3,6 +3,7 @@
 mod audio;
 mod autostart;
 mod controller;
+mod custom_commands;
 mod dictation;
 mod hotkey;
 mod inject;
@@ -23,6 +24,7 @@ use std::sync::{Arc, Mutex};
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager, State, WindowEvent};
 
+use crate::custom_commands::CustomCommand;
 use crate::dictation::ModelPaths;
 use crate::hotkey::HotkeySpec;
 use crate::settings::Settings;
@@ -50,7 +52,9 @@ pub fn run() -> tauri::Result<()> {
             set_autostart,
             get_update_state,
             check_for_updates,
-            install_update
+            install_update,
+            get_custom_commands,
+            set_custom_commands
         ])
         .setup(|app| {
             if let Err(error) = setup_app(app) {
@@ -77,14 +81,17 @@ fn setup_app(app: &tauri::App) -> Result<(), String> {
     let handle = app.handle().clone();
     let config_dir = config_dir(&handle)?;
     let settings = Settings::load(&config_dir);
+    let commands = custom_commands::load(&config_dir);
     let initial_update = update::initial_state();
     let shared = Arc::new(AppShared {
         app: handle.clone(),
         config_dir,
         settings: Mutex::new(settings.clone()),
+        custom_commands: Mutex::new(commands),
         status: Mutex::new(AppStatus::loading()),
         control: Mutex::new(()),
         settings_edit: Mutex::new(()),
+        commands_edit: Mutex::new(()),
         hotkey: Mutex::new(None),
         worker_tx: Mutex::new(None),
         wake_tx: Mutex::new(None),
@@ -335,6 +342,23 @@ fn check_for_updates(shared: State<'_, Arc<AppShared>>) {
 #[tauri::command]
 fn install_update(shared: State<'_, Arc<AppShared>>) -> Result<(), String> {
     update::request_install(shared.inner())
+}
+
+#[tauri::command]
+fn get_custom_commands(shared: State<'_, Arc<AppShared>>) -> Vec<CustomCommand> {
+    lock(&shared.custom_commands).clone()
+}
+
+#[tauri::command]
+fn set_custom_commands(
+    shared: State<'_, Arc<AppShared>>,
+    commands: Vec<CustomCommand>,
+) -> Result<Vec<CustomCommand>, String> {
+    let _edit = lock(&shared.commands_edit);
+    let normalized = custom_commands::validate(commands)?;
+    custom_commands::save(&shared.config_dir, &normalized)?;
+    *lock(&shared.custom_commands) = normalized.clone();
+    Ok(normalized)
 }
 
 /// Handles the helper mode used by portable self-updates before Tauri starts.

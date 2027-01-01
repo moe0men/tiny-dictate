@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use crate::custom_commands::CustomCommand;
 use crate::dictation::WorkerCmd;
 use crate::hotkey::Registration as HotkeyRegistration;
 use crate::settings::Settings;
@@ -73,11 +74,15 @@ pub struct AppShared {
     pub app: AppHandle,
     pub config_dir: PathBuf,
     pub settings: Mutex<Settings>,
+    /// User-defined voice commands loaded from `custom_commands.json`.
+    pub custom_commands: Mutex<Vec<CustomCommand>>,
     pub status: Mutex<AppStatus>,
     /// Serializes start/stop transitions from the hotkey thread and the UI.
     pub control: Mutex<()>,
     /// Serializes settings edits, including hotkey re-registration and its rollback.
     pub settings_edit: Mutex<()>,
+    /// Serializes custom command edits and their atomic file write.
+    pub commands_edit: Mutex<()>,
     pub hotkey: Mutex<Option<HotkeyRegistration>>,
     pub worker_tx: Mutex<Option<Sender<WorkerCmd>>>,
     pub wake_tx: Mutex<Option<Sender<WakeCmd>>>,

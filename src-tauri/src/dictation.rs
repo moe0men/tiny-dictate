@@ -11,6 +11,7 @@ use tinyasr::lid::Model as LanguageModel;
 use tinyasr::{Event, Models, Session};
 
 use crate::audio::{self, StreamResampler};
+use crate::custom_commands::{self, CommandState as CustomCommandState, CustomCommand};
 use crate::inject::{self, SyncOutcome, Typist};
 use crate::overlay;
 use crate::state::{AppShared, Phase, TextUpdate, TranslationUpdate, emit_text, lock, set_status};
@@ -237,10 +238,25 @@ struct LiveSession<'a> {
     typist: Option<Typist>,
     live_typing: bool,
     translation_mode: Option<Target>,
+    custom_commands: Vec<CustomCommand>,
+}
+
+enum LiveOutcome {
+    Unchanged,
+    /// The transcript is only the beginning of a custom command phrase.
+    PendingCommand,
+    /// Full source text while translation mode is active.
+    Source(String),
+    /// The transcript starts with an enabled custom command phrase.
+    CustomCommand(CustomCommand),
 }
 
 impl<'a> LiveSession<'a> {
-    fn new(session: Session<'a>, typist: Option<Typist>) -> Self {
+    fn new(
+        session: Session<'a>,
+        typist: Option<Typist>,
+        custom_commands: Vec<CustomCommand>,
+    ) -> Self {
         let live_typing = typist.is_some();
         Self {
             session,
@@ -250,14 +266,16 @@ impl<'a> LiveSession<'a> {
             typist,
             live_typing,
             translation_mode: None,
+            custom_commands,
         }
     }
 
-    /// Applies ASR events. Returns the full source text when translation mode
-    /// is active; in normal mode it emits the text and types it itself.
-    fn apply_events(&mut self, shared: &AppShared, events: Vec<Event>) -> Option<String> {
+    /// Applies ASR events. In translation mode it returns the full source text;
+    /// in normal mode it emits and types the text unless the transcript may
+    /// still be the beginning of a custom command.
+    fn apply_events(&mut self, shared: &AppShared, events: Vec<Event>) -> LiveOutcome {
         if events.is_empty() {
-            return None;
+            return LiveOutcome::Unchanged;
         }
         for event in events {
             self.transcript.apply(event);
@@ -266,25 +284,37 @@ impl<'a> LiveSession<'a> {
         let rendered = self.transcript.render();
         let full = rendered.full();
         if full == self.last_full {
-            return None;
+            return LiveOutcome::Unchanged;
         }
         self.last_full = full.clone();
         self.last_activity = Instant::now();
 
         if self.translation_mode.is_some() {
-            return Some(full);
+            return LiveOutcome::Source(full);
         }
 
-        emit_text(
-            shared,
-            TextUpdate {
-                committed: rendered.committed,
-                partial: rendered.partial,
-                translation: None,
+        match custom_commands::detect(self.transcript.fragments(), &self.custom_commands) {
+            CustomCommandState::Matched(index) => match self.custom_commands.get(index).cloned() {
+                Some(command) => {
+                    self.reset_output(shared);
+                    LiveOutcome::CustomCommand(command)
+                }
+                None => LiveOutcome::Unchanged,
             },
-        );
-        self.sync_output(shared, &full);
-        None
+            CustomCommandState::Prefix => LiveOutcome::PendingCommand,
+            CustomCommandState::None => {
+                emit_text(
+                    shared,
+                    TextUpdate {
+                        committed: rendered.committed,
+                        partial: rendered.partial,
+                        translation: None,
+                    },
+                );
+                self.sync_output(shared, &full);
+                LiveOutcome::Unchanged
+            }
+        }
     }
 
     fn sync_output(&mut self, shared: &AppShared, text: &str) {
@@ -323,13 +353,12 @@ impl<'a> LiveSession<'a> {
         models: &'a Models,
         language: &str,
         prefix: &[f32],
-    ) -> Result<(), String> {
+    ) -> Result<LiveOutcome, String> {
         let (new_session, events) = open_session(models, language, prefix)?;
         self.reset_output(shared);
         self.session = new_session;
         self.last_activity = Instant::now();
-        let _ = self.apply_events(shared, events);
-        Ok(())
+        Ok(self.apply_events(shared, events))
     }
 }
 
@@ -503,7 +532,7 @@ fn activate_live_translation<'a>(
         eprintln!("overlay: {error}");
     }
     emit_translation(shared, &mut state);
-    if let Some(source) = live.apply_events(shared, events) {
+    if let LiveOutcome::Source(source) = live.apply_events(shared, events) {
         state.source = source;
         emit_translation(shared, &mut state);
     }
@@ -516,6 +545,30 @@ struct RecordingSetup<'a> {
     translation_enabled: bool,
     translation_engine: &'a mut Option<TranslationEngine>,
     live_translator: &'a mut Option<LiveTranslationHandle>,
+}
+
+fn finish_custom_command(shared: &AppShared, live: &mut LiveSession<'_>, command: &CustomCommand) {
+    live.reset_output(shared);
+    if let Err(error) = overlay::hide_overlay(&shared.app) {
+        eprintln!("overlay: {error}");
+    }
+    match custom_commands::run_action(&command.action) {
+        Ok(()) => set_status(
+            shared,
+            Phase::Idle,
+            Some(format!("Команда «{}» запущена", command.title)),
+            false,
+        ),
+        Err(error) => set_status(
+            shared,
+            Phase::Error,
+            Some(format!(
+                "Не удалось выполнить команду «{}»: {error}",
+                command.title
+            )),
+            false,
+        ),
+    }
 }
 
 fn record_session(
@@ -559,7 +612,8 @@ fn record_session(
             return;
         }
     };
-    let mut live = LiveSession::new(session, Typist::start());
+    let enabled_commands = custom_commands::enabled(&lock(&shared.custom_commands));
+    let mut live = LiveSession::new(session, Typist::start(), enabled_commands);
     set_status(shared, Phase::Recording, None, live.live_typing);
     let _ = live.apply_events(shared, initial_events);
 
@@ -569,6 +623,7 @@ fn record_session(
     let mut lid_done = false;
     let mut translation_audio = Vec::<f32>::new();
     let mut live_translation: Option<LiveTranslation> = None;
+    let mut triggered_command: Option<CustomCommand> = None;
 
     'recording: loop {
         let mut drained = 0_u32;
@@ -591,14 +646,29 @@ fn record_session(
                     }
                     let events = live.session.push(&resampled);
                     let had_events = !events.is_empty();
-                    if let Some(source) = live.apply_events(shared, events)
-                        && let Some(state) = live_translation.as_mut()
-                    {
-                        state.source = source;
-                        emit_translation(shared, state);
+                    let mut pending_command = false;
+                    match live.apply_events(shared, events) {
+                        LiveOutcome::Source(source) => {
+                            if let Some(state) = live_translation.as_mut() {
+                                state.source = source;
+                                emit_translation(shared, state);
+                            }
+                        }
+                        LiveOutcome::CustomCommand(command) => {
+                            triggered_command = Some(command);
+                            break 'recording;
+                        }
+                        LiveOutcome::PendingCommand => {
+                            pending_command = true;
+                        }
+                        LiveOutcome::Unchanged => {}
                     }
 
-                    if had_events && translation_enabled && live_translation.is_none() {
+                    if had_events
+                        && translation_enabled
+                        && live_translation.is_none()
+                        && !pending_command
+                    {
                         let fragments: Vec<Fragment> =
                             live.transcript.fragments().cloned().collect();
                         let hit = translation::detect_live_trigger(&fragments);
@@ -639,11 +709,16 @@ fn record_session(
             next_lid_check = next_lid_check.saturating_add(LID_RETRY_SAMPLES);
             if let Some((language, confidence)) = detector.detect(&lid_buffer) {
                 if language == ENGLISH_LANGUAGE && confidence >= LID_ENGLISH_CONFIDENCE {
-                    if let Err(error) =
-                        live.switch_language(shared, models, ENGLISH_LANGUAGE, &lid_buffer)
-                    {
-                        fail(shared, error);
-                        return;
+                    match live.switch_language(shared, models, ENGLISH_LANGUAGE, &lid_buffer) {
+                        Ok(LiveOutcome::CustomCommand(command)) => {
+                            triggered_command = Some(command);
+                            break 'recording;
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            fail(shared, error);
+                            return;
+                        }
                     }
                     lid_done = true;
                     lid_buffer.clear();
@@ -676,6 +751,10 @@ fn record_session(
     }
 
     drop(capture);
+    if let Some(command) = triggered_command.take() {
+        finish_custom_command(shared, &mut live, &command);
+        return;
+    }
     set_status(shared, Phase::Finishing, None, false);
 
     let tail = resampler.flush();
@@ -687,11 +766,18 @@ fn record_session(
             lid_buffer.extend_from_slice(&tail);
         }
         let events = live.session.push(&tail);
-        if let Some(source) = live.apply_events(shared, events)
-            && let Some(state) = live_translation.as_mut()
-        {
-            state.source = source;
-            emit_translation(shared, state);
+        match live.apply_events(shared, events) {
+            LiveOutcome::Source(source) => {
+                if let Some(state) = live_translation.as_mut() {
+                    state.source = source;
+                    emit_translation(shared, state);
+                }
+            }
+            LiveOutcome::CustomCommand(command) => {
+                finish_custom_command(shared, &mut live, &command);
+                return;
+            }
+            LiveOutcome::PendingCommand | LiveOutcome::Unchanged => {}
         }
     }
 
@@ -704,23 +790,44 @@ fn record_session(
                 .is_some_and(|(language, confidence)| {
                     language == ENGLISH_LANGUAGE && confidence >= LID_ENGLISH_CONFIDENCE
                 });
-        if switch_to_english
-            && let Err(error) = live.switch_language(shared, models, ENGLISH_LANGUAGE, &lid_buffer)
-        {
-            fail(shared, error);
-            return;
+        if switch_to_english {
+            match live.switch_language(shared, models, ENGLISH_LANGUAGE, &lid_buffer) {
+                Ok(LiveOutcome::CustomCommand(command)) => {
+                    finish_custom_command(shared, &mut live, &command);
+                    return;
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    fail(shared, error);
+                    return;
+                }
+            }
         }
         lid_buffer.clear();
     }
 
     let finish_events = live.session.finish();
-    if let Some(source) = live.apply_events(shared, finish_events)
-        && let Some(state) = live_translation.as_mut()
-    {
-        state.source = source;
-        emit_translation(shared, state);
+    match live.apply_events(shared, finish_events) {
+        LiveOutcome::Source(source) => {
+            if let Some(state) = live_translation.as_mut() {
+                state.source = source;
+                emit_translation(shared, state);
+            }
+        }
+        LiveOutcome::CustomCommand(command) => {
+            finish_custom_command(shared, &mut live, &command);
+            return;
+        }
+        LiveOutcome::PendingCommand | LiveOutcome::Unchanged => {}
     }
     live.transcript.finish();
+    if let CustomCommandState::Matched(index) =
+        custom_commands::detect(live.transcript.fragments(), &live.custom_commands)
+        && let Some(command) = live.custom_commands.get(index).cloned()
+    {
+        finish_custom_command(shared, &mut live, &command);
+        return;
+    }
 
     let mut translated_output = false;
     let mut translation_error = None;

@@ -22,6 +22,8 @@ type View =
   | "corner"
   | "silence"
   | "translation"
+  | "commands"
+  | "command-edit"
   | "autostart";
 type SubView = Exclude<View, "main">;
 
@@ -51,6 +53,13 @@ interface Settings {
   glass_transparency: number;
   translation_enabled: boolean;
   voice_activation_enabled: boolean;
+}
+
+interface CustomCommand {
+  title: string;
+  phrase: string;
+  action: string;
+  enabled: boolean;
 }
 
 interface AppStatus {
@@ -85,6 +94,8 @@ const VIEW_TITLES: Record<SubView, string> = {
   corner: "Угол экрана",
   silence: "Тишина до остановки",
   translation: "Перевод",
+  commands: "Кастомные команды",
+  "command-edit": "Команда",
   autostart: "Автозапуск с Windows",
 };
 
@@ -97,6 +108,8 @@ const VIEW_ORDER: View[] = [
   "corner",
   "silence",
   "translation",
+  "commands",
+  "command-edit",
   "autostart",
 ];
 
@@ -142,6 +155,7 @@ const summaryOverlay = byId<HTMLSpanElement>("summary-overlay");
 const summaryCorner = byId<HTMLSpanElement>("summary-corner");
 const summarySilence = byId<HTMLSpanElement>("summary-silence");
 const summaryTranslation = byId<HTMLSpanElement>("summary-translation");
+const summaryCommands = byId<HTMLSpanElement>("summary-commands");
 const summaryAutostart = byId<HTMLSpanElement>("summary-autostart");
 const glassSlider = byId<HTMLInputElement>("glass-slider");
 const glassValue = byId<HTMLOutputElement>("glass-value");
@@ -150,6 +164,14 @@ const updateLabel = byId<HTMLSpanElement>("update-label");
 const updateSummary = byId<HTMLSpanElement>("update-summary");
 const updateProgress = byId<HTMLDivElement>("update-progress");
 const updateProgressFill = byId<HTMLSpanElement>("update-progress-fill");
+const commandsList = byId<HTMLDivElement>("commands-list");
+const commandAddButton = byId<HTMLButtonElement>("command-add");
+const commandForm = byId<HTMLFormElement>("command-form");
+const commandTitleInput = byId<HTMLInputElement>("command-title");
+const commandPhraseInput = byId<HTMLInputElement>("command-phrase");
+const commandActionInput = byId<HTMLInputElement>("command-action");
+const commandFormError = byId<HTMLParagraphElement>("command-form-error");
+const commandCancelButton = byId<HTMLButtonElement>("command-cancel");
 
 const viewRoots: Record<View, HTMLElement> = {
   main: byId<HTMLElement>("view-main"),
@@ -160,6 +182,8 @@ const viewRoots: Record<View, HTMLElement> = {
   corner: byId<HTMLElement>("view-corner"),
   silence: byId<HTMLElement>("view-silence"),
   translation: byId<HTMLElement>("view-translation"),
+  commands: byId<HTMLElement>("view-commands"),
+  "command-edit": byId<HTMLElement>("view-command-edit"),
   autostart: byId<HTMLElement>("view-autostart"),
 };
 
@@ -171,6 +195,9 @@ let activeView: View = "main";
 let savingSettings = false;
 let updateState: UpdateState | null = null;
 let autostartEnabled = false;
+let customCommands: CustomCommand[] = [];
+let editingCommand: number | null = null;
+let pendingDeleteCommand: number | null = null;
 let updateDotsTimer: number | null = null;
 let updateDotsIndex = 0;
 
@@ -458,6 +485,208 @@ function renderAutostart(): void {
   updateSelectedOptions();
 }
 
+function setCommandFormError(message: string | null): void {
+  commandFormError.textContent = message ?? "";
+  commandFormError.hidden = !message;
+}
+
+function renderCommandsSummary(): void {
+  const total = customCommands.length;
+  const enabled = customCommands.filter((command) => command.enabled).length;
+  summaryCommands.textContent = total === 0 ? "нет" : `${enabled}/${total}`;
+  summaryCommands.title =
+    total === 0 ? "Команд пока нет" : `Включено ${enabled} из ${total}`;
+}
+
+function commandButton(
+  label: string,
+  action: string,
+  index: number | null,
+  tone: "danger" | null = null,
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "command-action-button";
+  button.dataset.commandAction = action;
+  if (index !== null) {
+    button.dataset.index = String(index);
+  }
+  if (tone === "danger") {
+    button.dataset.tone = "danger";
+  }
+  button.textContent = label;
+  return button;
+}
+
+function renderCommands(): void {
+  renderCommandsSummary();
+  commandsList.replaceChildren();
+  if (customCommands.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "menu-note command-empty";
+    empty.textContent =
+      "Команд пока нет. Добавьте первую — например, для запуска игры из Steam.";
+    commandsList.append(empty);
+    return;
+  }
+
+  customCommands.forEach((command, index) => {
+    const card = document.createElement("div");
+    card.className = "command-card";
+    card.setAttribute("role", "listitem");
+    card.dataset.disabled = String(!command.enabled);
+
+    const head = document.createElement("div");
+    head.className = "command-head";
+
+    const copy = document.createElement("div");
+    copy.className = "command-copy";
+    const titleText = command.title || command.phrase;
+    const title = document.createElement("span");
+    title.className = "command-title";
+    title.textContent = titleText;
+    title.title = titleText;
+    const phrase = document.createElement("span");
+    phrase.className = "command-phrase";
+    phrase.textContent = `«${command.phrase}»`;
+    phrase.title = command.phrase;
+    copy.append(title, phrase);
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "command-toggle";
+    toggle.dataset.commandAction = "toggle";
+    toggle.dataset.index = String(index);
+    toggle.setAttribute("aria-pressed", String(command.enabled));
+    toggle.setAttribute(
+      "aria-label",
+      `${command.enabled ? "Выключить" : "Включить"} команду «${titleText}»`,
+    );
+    toggle.title = command.enabled ? "Выключить" : "Включить";
+    head.append(copy, toggle);
+
+    const actions = document.createElement("div");
+    actions.className = "command-actions";
+    if (pendingDeleteCommand === index) {
+      actions.append(
+        commandButton("Отмена", "cancel-delete", null),
+        commandButton("Точно удалить", "delete", index, "danger"),
+      );
+    } else {
+      actions.append(
+        commandButton("Изменить", "edit", index),
+        commandButton("Удалить", "ask-delete", index, "danger"),
+      );
+    }
+    card.append(head, actions);
+    commandsList.append(card);
+  });
+}
+
+function openCommandEditor(index: number | null): void {
+  const command = index === null ? null : customCommands[index] ?? null;
+  editingCommand = command ? index : null;
+  pendingDeleteCommand = null;
+  commandTitleInput.value = command?.title ?? "";
+  commandPhraseInput.value = command?.phrase ?? "";
+  commandActionInput.value = command?.action ?? "";
+  setCommandFormError(null);
+  navigate("command-edit");
+  commandTitleInput.focus({ preventScroll: true });
+}
+
+async function saveCommands(next: CustomCommand[]): Promise<string | null> {
+  if (savingSettings) {
+    return "Дождитесь сохранения предыдущих изменений.";
+  }
+  setSaving(true);
+  try {
+    customCommands = await invoke<CustomCommand[]>("set_custom_commands", {
+      commands: next,
+    });
+    renderCommands();
+    return null;
+  } catch (error) {
+    return errorText(error);
+  } finally {
+    setSaving(false);
+  }
+}
+
+async function toggleCommand(index: number): Promise<void> {
+  const command = customCommands[index];
+  if (!command) {
+    return;
+  }
+  pendingDeleteCommand = null;
+  setLocalError(null);
+  const next = customCommands.map((item, itemIndex) =>
+    itemIndex === index ? { ...item, enabled: !item.enabled } : item,
+  );
+  const error = await saveCommands(next);
+  if (error) {
+    setLocalError(error);
+  }
+  renderCommands();
+}
+
+async function deleteCommand(index: number): Promise<void> {
+  if (!customCommands[index]) {
+    return;
+  }
+  pendingDeleteCommand = null;
+  setLocalError(null);
+  const next = customCommands.filter((_, itemIndex) => itemIndex !== index);
+  const error = await saveCommands(next);
+  if (error) {
+    setLocalError(error);
+    renderCommands();
+  } else {
+    navigate("commands", true);
+  }
+}
+
+async function submitCommandForm(): Promise<void> {
+  if (savingSettings) {
+    return;
+  }
+  setCommandFormError(null);
+  const phrase = commandPhraseInput.value.trim();
+  const action = commandActionInput.value.trim();
+  if (!phrase) {
+    setCommandFormError("Укажите фразу команды.");
+    commandPhraseInput.focus();
+    return;
+  }
+  if (!action) {
+    setCommandFormError("Укажите действие команды.");
+    commandActionInput.focus();
+    return;
+  }
+  const existing =
+    editingCommand === null ? null : customCommands[editingCommand] ?? null;
+  const command: CustomCommand = {
+    title: commandTitleInput.value.trim(),
+    phrase,
+    action,
+    enabled: existing?.enabled ?? true,
+  };
+  const next =
+    editingCommand === null
+      ? [...customCommands, command]
+      : customCommands.map((item, index) =>
+          index === editingCommand ? command : item,
+        );
+  setLocalError(null);
+  const error = await saveCommands(next);
+  if (error) {
+    setCommandFormError(error);
+    return;
+  }
+  editingCommand = null;
+  navigate("commands", true);
+}
+
 function setSaving(value: boolean): void {
   savingSettings = value;
   backButton.disabled = value;
@@ -473,6 +702,15 @@ function focusCurrentView(): void {
   }
   if (activeView === "hotkey") {
     backButton.focus({ preventScroll: true });
+    return;
+  }
+  if (activeView === "commands") {
+    const first = commandsList.querySelector<HTMLButtonElement>("button");
+    (first ?? commandAddButton).focus({ preventScroll: true });
+    return;
+  }
+  if (activeView === "command-edit") {
+    commandTitleInput.focus({ preventScroll: true });
     return;
   }
   const options = Array.from(
@@ -499,7 +737,13 @@ function navigate(view: View, focus = false): void {
   headerSubtitle.hidden = !main;
   backButton.hidden = main;
   menuFooter.hidden = !main;
-  headerTitle.textContent = main ? "TinyDictate" : VIEW_TITLES[view];
+  headerTitle.textContent = main
+    ? "TinyDictate"
+    : view === "command-edit"
+      ? editingCommand === null
+        ? "Новая команда"
+        : "Изменить команду"
+      : VIEW_TITLES[view];
   headerSubtitle.textContent = main ? "Настройки" : "";
 
   if (view === "hotkey") {
@@ -507,6 +751,11 @@ function navigate(view: View, focus = false): void {
     renderHotkeyDisplay(settings?.hotkey ?? "");
   } else {
     setHotkeyHint(null);
+  }
+  if (view === "commands") {
+    editingCommand = null;
+    pendingDeleteCommand = null;
+    renderCommands();
   }
   menuContent.scrollTop = 0;
   setLocalError(null);
@@ -714,6 +963,14 @@ async function refreshAll(): Promise<void> {
   renderAutostart();
 
   try {
+    customCommands = await invoke<CustomCommand[]>("get_custom_commands");
+  } catch (error) {
+    customCommands = [];
+    setLocalError(`Не удалось загрузить кастомные команды: ${errorText(error)}`);
+  }
+  renderCommands();
+
+  try {
     const state = await invoke<UpdateState>("get_update_state");
     renderUpdate(state);
   } catch (error) {
@@ -722,13 +979,21 @@ async function refreshAll(): Promise<void> {
 }
 
 async function onTrayOpened(): Promise<void> {
+  editingCommand = null;
+  pendingDeleteCommand = null;
+  setCommandFormError(null);
   navigate("main");
   await refreshAll();
 }
 
 backButton.addEventListener("click", () => {
   if (!savingSettings) {
-    navigate("main", true);
+    if (activeView === "command-edit") {
+      editingCommand = null;
+      navigate("commands", true);
+    } else {
+      navigate("main", true);
+    }
   }
 });
 
@@ -805,6 +1070,57 @@ menuContent.addEventListener("click", (event) => {
   }
 });
 
+commandsList.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element) || savingSettings) {
+    return;
+  }
+  const button = target.closest<HTMLButtonElement>("[data-command-action]");
+  if (!button) {
+    return;
+  }
+  const index = Number(button.dataset.index);
+  switch (button.dataset.commandAction) {
+    case "toggle":
+      void toggleCommand(index);
+      break;
+    case "edit":
+      openCommandEditor(index);
+      break;
+    case "ask-delete":
+      pendingDeleteCommand = index;
+      renderCommands();
+      break;
+    case "cancel-delete":
+      pendingDeleteCommand = null;
+      renderCommands();
+      break;
+    case "delete":
+      void deleteCommand(index);
+      break;
+    default:
+      break;
+  }
+});
+
+commandAddButton.addEventListener("click", () => {
+  if (!savingSettings) {
+    openCommandEditor(null);
+  }
+});
+
+commandForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void submitCommandForm();
+});
+
+commandCancelButton.addEventListener("click", () => {
+  if (!savingSettings) {
+    editingCommand = null;
+    navigate("commands", true);
+  }
+});
+
 window.addEventListener(
   "contextmenu",
   (event) => {
@@ -852,6 +1168,9 @@ window.addEventListener(
         void invoke("hide_tray_menu").catch((error) => {
           setLocalError(errorText(error));
         });
+      } else if (activeView === "command-edit") {
+        editingCommand = null;
+        navigate("commands", true);
       } else {
         navigate("main", true);
       }

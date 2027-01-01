@@ -58,6 +58,13 @@
         <rect x="9" y="4" width="6" height="10" rx="3" />
         <path d="M6 11a6 6 0 0 0 12 0M12 17v4M4.5 6.5a3.5 3.5 0 0 1 3-3M19.5 6.5a3.5 3.5 0 0 0-3-3" />
       </symbol>
+      <symbol id="i-command" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="14" rx="3" />
+        <path d="m7 10 3 2-3 2M12 14h5" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
     </svg>
 
     <div class="menu-shell">
@@ -165,6 +172,17 @@
                 </svg>
                 <span class="row-label">Перевод</span>
                 <span class="row-summary" id="summary-translation"></span>
+                <svg class="chevron" aria-hidden="true">
+                  <use href="#i-chevron"></use>
+                </svg>
+              </button>
+
+              <button class="menu-row" type="button" data-open="commands">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-command"></use>
+                </svg>
+                <span class="row-label">Кастомные команды</span>
+                <span class="row-summary" id="summary-commands"></span>
                 <svg class="chevron" aria-hidden="true">
                   <use href="#i-chevron"></use>
                 </svg>
@@ -494,6 +512,75 @@
               «перевести на русский» или «переведи на русский» — и говорите текст.
               Оригинал и перевод будут появляться на оверлее одновременно.
             </p>
+          </div>
+
+          <div class="view" id="view-commands" hidden>
+            <div class="commands-toolbar">
+              <button id="command-add" class="command-add" type="button">
+                <svg class="icon" aria-hidden="true">
+                  <use href="#i-plus"></use>
+                </svg>
+                <span>Добавить команду</span>
+              </button>
+            </div>
+            <div
+              id="commands-list"
+              class="command-list"
+              role="list"
+              aria-label="Кастомные команды"
+            ></div>
+            <p class="menu-note commands-note">
+              Скажите фразу в начале записи — после слова «диктофон» или сразу после старта по горячей клавише. Слово «диктофон» в фразу не входит. Действие выполняется через cmd /C без окна консоли; в поле ничего не печатается. Команда срабатывает сразу, без подтверждения, — добавляйте только доверенные действия.
+            </p>
+          </div>
+
+          <div class="view" id="view-command-edit" hidden>
+            <form id="command-form" class="command-form" novalidate>
+              <label class="command-field">
+                <span class="field-caption">Название</span>
+                <input
+                  id="command-title"
+                  class="text-input"
+                  type="text"
+                  maxlength="80"
+                  placeholder="Например, Apex"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </label>
+              <label class="command-field">
+                <span class="field-caption">Фраза</span>
+                <input
+                  id="command-phrase"
+                  class="text-input"
+                  type="text"
+                  maxlength="200"
+                  placeholder="запусти апекс"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </label>
+              <label class="command-field">
+                <span class="field-caption">Действие</span>
+                <input
+                  id="command-action"
+                  class="text-input command-action-input"
+                  type="text"
+                  maxlength="2000"
+                  placeholder='start "" "steam://rungameid/1172470"'
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </label>
+              <p class="menu-note command-form-note">
+                Регистр, пунктуация, лишние пробелы и разница ё/е в фразе не важны. Действие — одна строка для cmd /C, например start "" "steam://rungameid/1172470" или путь к программе с аргументами.
+              </p>
+              <p id="command-form-error" class="form-error" role="alert" hidden></p>
+              <div class="command-form-actions">
+                <button id="command-cancel" class="secondary-button" type="button">Отмена</button>
+                <button id="command-save" class="primary-button" type="submit">Сохранить</button>
+              </div>
+            </form>
           </div>
 
           <div class="view" id="view-autostart" hidden>
